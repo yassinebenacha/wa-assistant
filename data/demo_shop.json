@@ -1,0 +1,23 @@
+{
+  "shop": {
+    "name": "Style Casa (demo)",
+    "hours": "9h-20h, lun-sam",
+    "whatsapp": "+212600000000",
+    "payment": "Cash a la livraison (COD)",
+    "returns": "Echange sous 7 jours"
+  },
+  "delivery": {
+    "Casablanca": 20, "Rabat": 25, "Marrakech": 30, "Tanger": 30,
+    "Agadir": 35, "Fes": 30, "autre": 40, "delay": "24-72h"
+  },
+  "products": [
+    {"id": "tshirt", "name": "T-shirt basique", "price": 79, "sizes": ["S","M","L","XL"], "keywords": ["t-shirt","tshirt","t shirt","teeshirt","تيشيرت"]},
+    {"id": "pull", "name": "Pull en laine", "price": 149, "sizes": ["S","M","L","XL"], "keywords": ["pull","sweater","بولو","سويتر"]},
+    {"id": "jeans", "name": "Jean slim", "price": 199, "sizes": ["28","30","32","34","36"], "keywords": ["jean","jeans","جينز","سروال جينز"]},
+    {"id": "robe", "name": "Robe d'ete", "price": 249, "sizes": ["S","M","L"], "keywords": ["robe","فستان","caftan","قفطان"]},
+    {"id": "baskets", "name": "Baskets blanches", "price": 299, "sizes": ["38","39","40","41","42","43","44"], "keywords": ["baskets","sneakers","chaussures","سبردين"]},
+    {"id": "hijab", "name": "Hijab en soie", "price": 89, "sizes": [], "keywords": ["hijab","foulard","حجاب","فوطة"]},
+    {"id": "casquette", "name": "Casquette", "price": 69, "sizes": [], "keywords": ["casquette","cap","كاسكيطة"]},
+    {"id": "veste", "name": "Veste en jean", "price": 349, "sizes": ["S","M","L","XL"], "keywords": ["veste","jacket","جاكيطة","بلوزة"]}
+  ]
+}

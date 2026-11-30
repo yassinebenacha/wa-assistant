@@ -1,0 +1,53 @@
+from app.notify import STATUS_LABELS
+
+PROMPTS = {
+    'ask_name': {
+        'ar': 'شنو السمية اللي طلبتي بيها؟',
+        'fr': 'Quel nom avez-vous utilise pour la commande ?',
+        'dz': 'Chno smiya li commanditi biha?',
+    },
+    'ask_phone': {
+        'ar': 'شنو رقم التيليفون اللي طلبتي بيه؟',
+        'fr': 'Et le numero de telephone utilise ?',
+        'dz': 'W nmero dyalek li commanditi bih?',
+    },
+    'none': {
+        'ar': 'ما لقينا حتى طلبية بهاد المعلومات. تأكد من السمية والرقم ولا صيفط "بنادم".',
+        'fr': 'Aucune commande trouvee avec ces infos. Verifiez le nom et le numero, ou envoyez "humain".',
+        'dz': 'Ma l9ina 7ta commande b had les infos. Chek smiya w nmero, wla seft "bnadem".',
+    },
+    'found': {
+        'ar': 'هادو الطلبيات ديالك:\n{lines}',
+        'fr': 'Vos commandes :\n{lines}',
+        'dz': 'Hadou les commandes dyalek:\n{lines}',
+    },
+}
+
+class TrackFlow:
+    def __init__(self, lang, store):
+        self.lang = lang
+        self.store = store
+        self.step = 'name'
+        self.name = None
+
+    def handle(self, text):
+        t = text.strip()
+        if self.step == 'name':
+            self.name = t
+            self.step = 'phone'
+            return PROMPTS['ask_phone'][self.lang], False
+        digits = ''.join(ch for ch in t if ch.isdigit())
+        if len(digits) < 9:
+            return PROMPTS['ask_phone'][self.lang], False
+        orders = self.store.find_by_phone(digits)
+        if self.name:
+            orders = [o for o in orders if self.name.lower() in o.get('name', '').lower()] or orders
+        if not orders:
+            return PROMPTS['none'][self.lang], 'done'
+        lines = []
+        for o in orders[-5:]:
+            label = STATUS_LABELS.get(o['status'], {}).get(self.lang, o['status'])
+            lines.append('- #{order_id}: {qty} x {product} - {total} DH - {label}'.format(
+                order_id=o['order_id'], qty=o.get('qty', 1), product=o['product'],
+                total=o.get('total', '?'), label=label))
+        return PROMPTS['found'][self.lang].format(lines='\n'.join(lines)), 'done'
