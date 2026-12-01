@@ -84,6 +84,12 @@ class Bot:
             return self.reply_for('voice_fail', 'ar')
         return self.handle(wa_id, text, message_id=message_id)
 
+    def _prod_by_id(self, pid):
+        for p in self.shop['products']:
+            if p['id'] == pid:
+                return p
+        return None
+
     # --- main entry ---
     def handle(self, wa_id, text, message_id=None):
         if message_id is not None:
@@ -120,9 +126,19 @@ class Bot:
 
         lang = detect_lang(text)
         intent = detect_intent(text)
+        llm_pid = None
+        if intent == 'fallback':
+            # Rules missed: try the validated LLM fallback (no-op when not configured).
+            try:
+                from app.llm import classify
+                res = classify(text, self.shop['products'])
+            except Exception:
+                res = None
+            if res and res[0] != 'fallback':
+                intent, llm_pid = res
 
         if intent == 'order':
-            prod = find_product(text, self.shop['products'])
+            prod = find_product(text, self.shop['products']) or self._prod_by_id(llm_pid)
             if not prod:
                 return self.reply_for('order_none', lang)
             flow = OrderFlow(prod, lang, self.shop, self._next_id)
@@ -134,7 +150,7 @@ class Bot:
             from app.tracking import PROMPTS as TP
             return TP['ask_name'][lang]
         if intent == 'price':
-            prod = find_product(text, self.shop['products'])
+            prod = find_product(text, self.shop['products']) or self._prod_by_id(llm_pid)
             if not prod:
                 return self.reply_for('price_none', lang)
             if lang == 'ar':

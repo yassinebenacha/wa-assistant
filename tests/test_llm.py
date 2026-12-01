@@ -30,3 +30,47 @@ def test_unconfigured_llm_raises():
     from app.llm import classify
     with pytest.raises(RuntimeError):
         classify('salam', [])
+
+
+def test_nvidia_classify_success(monkeypatch):
+    monkeypatch.setenv('LLM_PROVIDER', 'nvidia')
+    monkeypatch.setenv('NVIDIA_API_KEY', 'x')
+    class R:
+        status_code = 200
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {'choices': [{'message': {'content': '```json\n{"intent": "price", "product_id": "jeans"}\n```'}}]}
+    monkeypatch.setattr('requests.post', lambda *a, **k: R())
+    from app.llm import classify
+    assert classify('chhal jeans?', [{'id': 'jeans', 'name': 'Jeans'}]) == ('price', 'jeans')
+
+
+def test_nvidia_no_key_raises(monkeypatch):
+    monkeypatch.setenv('LLM_PROVIDER', 'nvidia')
+    monkeypatch.delenv('NVIDIA_API_KEY', raising=False)
+    import pytest
+    from app.llm import classify
+    with pytest.raises(RuntimeError):
+        classify('salam', [])
+
+
+def test_handler_llm_fallback_routes(tmp_path, monkeypatch):
+    monkeypatch.setenv('LLM_PROVIDER', 'nvidia')
+    from app.handler import Bot
+    from app.store import LocalJSONStore
+    import app.llm as L
+    monkeypatch.setattr(L, 'classify', lambda text, products: ('price', 'jeans'))
+    bot = Bot(store=LocalJSONStore(str(tmp_path / 'o.json')))
+    reply = bot.handle('212999', 'wqedfg dzogih zrioui?')
+    assert 'Jean slim' in reply
+
+
+def test_handler_llm_fallback_stays_fallback(tmp_path, monkeypatch):
+    from app.handler import Bot
+    from app.store import LocalJSONStore
+    import app.llm as L
+    monkeypatch.setattr(L, 'classify', lambda text, products: None)
+    bot = Bot(store=LocalJSONStore(str(tmp_path / 'o.json')))
+    reply = bot.handle('212998', 'wqedfg dzogih zrioui?')
+    assert 'fhemtch' in reply or 'compris' in reply
