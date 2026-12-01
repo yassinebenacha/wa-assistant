@@ -61,7 +61,7 @@ def test_fallback():
 
 def test_greeting_reply_mentions_shop():
     bot = Bot()
-    assert 'Style Casa' in bot.handle('wa1', 'السلام عليكم')
+    assert 'Bot Shop' in bot.handle('wa1', 'السلام عليكم')
 
 def test_price_reply_has_price():
     bot = Bot()
