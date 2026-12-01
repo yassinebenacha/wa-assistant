@@ -108,3 +108,38 @@ def test_nvidia_transcribe_http_error(monkeypatch):
         status_code = 404
     monkeypatch.setattr('requests.post', lambda *a, **k: R())
     assert T.transcribe(b'a', 'audio/ogg') is None
+
+
+def test_reaction_set_on_thanks(tmp_path):
+    from app.handler import Bot
+    from app.store import LocalJSONStore
+    bot = Bot(store=LocalJSONStore(str(tmp_path / 'o.json')))
+    bot.handle('212997', 'chokran bezzaf')
+    assert bot.last_reaction == '\u2764\ufe0f'
+
+
+def test_reaction_reset_on_normal_message(tmp_path):
+    from app.handler import Bot
+    from app.store import LocalJSONStore
+    bot = Bot(store=LocalJSONStore(str(tmp_path / 'o.json')))
+    bot.handle('212997', 'chokran bezzaf')
+    bot.handle('212997', 'slm')
+    assert bot.last_reaction is None
+
+
+def test_mark_read_and_reaction_payloads(monkeypatch):
+    calls = []
+    class R:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {'ok': True}
+    monkeypatch.setattr('requests.post', lambda *a, **k: (calls.append(k.get('json')), R())[1])
+    import os
+    monkeypatch.setenv('WA_ACCESS_TOKEN', 't')
+    monkeypatch.setenv('WA_PHONE_NUMBER_ID', 'p')
+    from app.whatsapp import mark_read, send_reaction
+    mark_read('m1')
+    assert calls[-1]['status'] == 'read' and calls[-1]['typing_indicator'] == {'type': 'text'}
+    send_reaction('212', 'm1', '\u2764\ufe0f')
+    assert calls[-1]['type'] == 'reaction' and calls[-1]['reaction']['emoji'] == '\u2764\ufe0f'

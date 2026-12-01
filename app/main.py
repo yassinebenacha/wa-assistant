@@ -36,8 +36,15 @@ if FastAPI is not None:
         replies = []
         for entry in payload.get('entry', []):
             for change in entry.get('changes', []):
+                live = bool(os.environ.get('WA_ACCESS_TOKEN') and os.environ.get('WA_PHONE_NUMBER_ID'))
                 for msg in change.get('value', {}).get('messages', []):
                     mtype = msg.get('type')
+                    if live and msg.get('id'):
+                        try:
+                            from app.whatsapp import mark_read
+                            mark_read(msg['id'])  # blue ticks + typing indicator
+                        except Exception:
+                            pass
                     reply = None
                     if mtype == 'text':
                         reply = bot.handle(msg['from'], msg['text']['body'], message_id=msg.get('id'))
@@ -49,6 +56,12 @@ if FastAPI is not None:
                             reply = bot.handle_voice(msg['from'], audio, mime, message_id=msg.get('id'))
                         except Exception:
                             reply = None
+                    if live and bot.last_reaction and msg.get('id'):
+                        try:
+                            from app.whatsapp import send_reaction
+                            send_reaction(msg['from'], msg['id'], bot.last_reaction)
+                        except Exception:
+                            pass
                     if reply:
                         replies.append({'to': msg['from'], 'text': reply})
         # Live mode: send replies + drained outbox via Graph API when creds exist.

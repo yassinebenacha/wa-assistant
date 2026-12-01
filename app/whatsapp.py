@@ -38,3 +38,35 @@ def download_media(url, token=None):
     resp = requests.get(url, headers={'Authorization': 'Bearer ' + token}, timeout=30)
     resp.raise_for_status()
     return resp.content, resp.headers.get('Content-Type', 'audio/ogg').split(';')[0]
+
+
+def mark_read(message_id, phone_id=None, token=None, typing=True):
+    """Blue ticks; typing=True also shows 'typing...' (up to ~25s)."""
+    phone_id = phone_id or os.environ.get('WA_PHONE_NUMBER_ID', '')
+    token = token or os.environ.get('WA_ACCESS_TOKEN', '')
+    if not phone_id or not token:
+        raise RuntimeError('WA_PHONE_NUMBER_ID / WA_ACCESS_TOKEN not set')
+    body = {'messaging_product': 'whatsapp', 'status': 'read', 'message_id': message_id}
+    if typing:
+        body['typing_indicator'] = {'type': 'text'}
+    resp = requests.post('%s/%s/messages' % (API, phone_id),
+                         headers={'Authorization': 'Bearer ' + token},
+                         json=body, timeout=15)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def send_reaction(to, message_id, emoji, phone_id=None, token=None):
+    """React with an emoji to a customer's message."""
+    phone_id = phone_id or os.environ.get('WA_PHONE_NUMBER_ID', '')
+    token = token or os.environ.get('WA_ACCESS_TOKEN', '')
+    if not phone_id or not token:
+        raise RuntimeError('WA_PHONE_NUMBER_ID / WA_ACCESS_TOKEN not set')
+    resp = requests.post('%s/%s/messages' % (API, phone_id),
+                         headers={'Authorization': 'Bearer ' + token},
+                         json={'messaging_product': 'whatsapp', 'to': to,
+                               'type': 'reaction',
+                               'reaction': {'message_id': message_id, 'emoji': emoji}},
+                         timeout=15)
+    resp.raise_for_status()
+    return resp.json()

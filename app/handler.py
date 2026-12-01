@@ -31,6 +31,7 @@ class Bot:
         self._next_id = 1
         self._seen_ids = set()  # idempotency: processed WhatsApp message ids
         self._rate = defaultdict(deque)
+        self.last_reaction = None  # emoji to react to the message just handled
 
     # --- plumbing ---
     def _limited(self, wa_id):
@@ -98,6 +99,7 @@ class Bot:
             self._seen_ids.add(message_id)
         if self._limited(wa_id):
             return None
+        self.last_reaction = None
 
         # Owner commands are bound to the verified owner number only.
         if self.owner_phone and wa_id == self.owner_phone:
@@ -120,6 +122,7 @@ class Bot:
                 if isinstance(flow, OrderFlow) and done == 'done':
                     order = self.store.create(flow.data)
                     self._next_id = max(self._next_id, order['order_id'] + 1)
+                    self.last_reaction = '\u2705'  # order confirmed
                     if self.owner_phone:
                         self.outbox.send(self.owner_phone, owner_notification(order))
             return reply
@@ -167,6 +170,7 @@ class Bot:
         if intent == 'human':
             return self.reply_for('human', lang, phone=self.shop['shop']['whatsapp'])
         if intent == 'thanks':
+            self.last_reaction = '\u2764\ufe0f'  # heart on thanks
             return self.reply_for('thanks', lang)
         if intent == 'cancel':
             return self.reply_for('cancel_none', lang)
