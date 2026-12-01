@@ -9,13 +9,18 @@ def send_text(to, body, phone_id=None, token=None):
     token = token or os.environ.get('WA_ACCESS_TOKEN', '')
     if not phone_id or not token:
         raise RuntimeError('WA_PHONE_NUMBER_ID / WA_ACCESS_TOKEN not set')
+    if not body or not body.strip():
+        return {}
+    if len(body) > 3900:  # WhatsApp text limit is 4096; keep margin
+        body = body[:3900] + '...'
     resp = requests.post(
         '%s/%s/messages' % (API, phone_id),
         headers={'Authorization': 'Bearer ' + token},
         json={'messaging_product': 'whatsapp', 'to': to,
               'type': 'text', 'text': {'body': body}},
         timeout=15)
-    resp.raise_for_status()
+    if resp.status_code >= 400:
+        raise RuntimeError('send_text %s: %s' % (resp.status_code, resp.text[:500]))
     return resp.json()
 
 

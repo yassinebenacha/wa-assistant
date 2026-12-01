@@ -67,12 +67,14 @@ if FastAPI is not None:
         # Live mode: send replies + drained outbox via Graph API when creds exist.
         sent = 0
         if os.environ.get('WA_ACCESS_TOKEN') and os.environ.get('WA_PHONE_NUMBER_ID'):
+            import logging
             from app.whatsapp import send_text
-            for r in replies:
-                send_text(r['to'], r['text'])
-                sent += 1
-            for to, text in bot.outbox.messages:
-                send_text(to, text)
-                sent += 1
+            queue = [(r['to'], r['text']) for r in replies] + list(bot.outbox.messages)
+            for to, text in queue:
+                try:
+                    send_text(to, text)
+                    sent += 1
+                except Exception:
+                    logging.exception('send_text failed to %s', to)
             bot.outbox.messages.clear()
         return {'replies': replies, 'sent': sent}

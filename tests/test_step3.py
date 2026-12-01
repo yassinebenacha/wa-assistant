@@ -81,6 +81,8 @@ def test_send_payload_shape(monkeypatch):
     import app.whatsapp as w
     calls = {}
     class FakeResp:
+        status_code = 200
+        text = '{}'
         def raise_for_status(self): pass
         def json(self): return {'messages': [{'id': 'wamid.x'}]}
     def fake_post(url, headers=None, json=None, timeout=None):
