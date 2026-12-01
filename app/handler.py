@@ -65,6 +65,25 @@ class Bot:
                 total=o.get('total', '?'), status=o.get('status', '?'), city=o.get('city', '?')))
         return '\n'.join(lines)
 
+    def handle_voice(self, wa_id, audio_bytes, mime='audio/ogg', message_id=None):
+        """Transcribe a voice note, then route the text like a typed message."""
+        from app.transcribe import transcribe
+        if message_id is not None and message_id in self._seen_ids:
+            return None  # duplicate delivery from WhatsApp: ignore
+        try:
+            text = transcribe(audio_bytes, mime)
+        except RuntimeError:
+            if message_id is not None:
+                self._seen_ids.add(message_id)
+            return self.reply_for('voice_off', 'ar')
+        except Exception:
+            text = None
+        if not text:
+            if message_id is not None:
+                self._seen_ids.add(message_id)
+            return self.reply_for('voice_fail', 'ar')
+        return self.handle(wa_id, text, message_id=message_id)
+
     # --- main entry ---
     def handle(self, wa_id, text, message_id=None):
         if message_id is not None:

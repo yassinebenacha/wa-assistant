@@ -37,9 +37,18 @@ if FastAPI is not None:
         for entry in payload.get('entry', []):
             for change in entry.get('changes', []):
                 for msg in change.get('value', {}).get('messages', []):
-                    if msg.get('type') != 'text':
-                        continue
-                    reply = bot.handle(msg['from'], msg['text']['body'], message_id=msg.get('id'))
+                    mtype = msg.get('type')
+                    reply = None
+                    if mtype == 'text':
+                        reply = bot.handle(msg['from'], msg['text']['body'], message_id=msg.get('id'))
+                    elif mtype == 'audio' and msg.get('audio', {}).get('id'):
+                        try:
+                            from app.whatsapp import get_media_url, download_media
+                            url = get_media_url(msg['audio']['id'])
+                            audio, mime = download_media(url)
+                            reply = bot.handle_voice(msg['from'], audio, mime, message_id=msg.get('id'))
+                        except Exception:
+                            reply = None
                     if reply:
                         replies.append({'to': msg['from'], 'text': reply})
         # Live mode: send replies + drained outbox via Graph API when creds exist.

@@ -139,4 +139,14 @@ REPLIES = {
         'fr': 'Desole, je n\'ai pas compris. Vous pouvez demander : le catalogue, un prix, la livraison, ou commander un produit.',
         'dz': 'Smeh lia, ma fhemtch. T9der tsawel 3la: catalogue, taman, livraison, wla tcommandi produit.',
     },
+    'voice_fail': {
+        'ar': 'سمح ليا، ما فهمتش الرسالة الصوتية مزيان. عاود كتبها ليا بالنص.',
+        'fr': 'Desole, je n\'ai pas bien compris le message vocal. Envoyez-le en texte.',
+        'dz': 'Smeh lia, ma fhemtchch message vocal mzyan. 3awed ktebha lia bennas.',
+    },
+    'voice_off': {
+        'ar': 'الرسائل الصوتية ما مفعلينش دابا. صيفط رسالتك بالنص.',
+        'fr': 'Les messages vocaux ne sont pas encore actives. Envoyez votre message en texte.',
+        'dz': 'Les messages vocaux mazal ma mf3lin. Seft message dyalek bennas.',
+    },
 }

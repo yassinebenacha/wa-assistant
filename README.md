@@ -19,5 +19,13 @@ confirm, COD only, owner notified on WhatsApp, customer updated at each status.
     python -m pytest tests/          # offline tests, no keys needed
     uvicorn app.main:app --reload    # webhook at /webhook
 
+
+## Voice notes
+Customers can send voice messages. The bot downloads the audio via the Cloud API,
+transcribes it (Groq `whisper-large-v3` free tier by default; set
+`TRANSCRIBE_PROVIDER=gemini` to reuse the Google AI Studio key), then routes the
+text through the same rules/LLM pipeline as a typed message. If no key is set,
+the bot politely asks the customer to type instead (Darija/Arabic/French).
+
 ## Config
 See .env.example. Secrets go in environment variables, never in git.
