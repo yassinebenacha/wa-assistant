@@ -146,11 +146,13 @@ class Bot:
                 return self.reply_for('order_none', lang)
             flow = OrderFlow(prod, lang, self.shop, self._next_id)
             self.sessions[wa_id] = flow
+            self.last_reaction = '\U0001f44d'  # thumbs up on order start
             return flow.start()
         if intent == 'track':
             flow = TrackFlow(lang, self.store)
             self.sessions[wa_id] = flow
             from app.tracking import PROMPTS as TP
+            self.last_reaction = '\U0001f440'  # eyes: looking into it
             return TP['ask_name'][lang]
         if intent == 'price':
             prod = find_product(text, self.shop['products']) or self._prod_by_id(llm_pid)
@@ -160,14 +162,22 @@ class Bot:
                 sizes = (' المقاسات: ' + ' / '.join(prod['sizes'])) if prod['sizes'] else ''
             else:
                 sizes = (' Tailles: ' + ' / '.join(prod['sizes'])) if prod['sizes'] else ''
+            self.last_reaction = '\U0001f440'
             return self.reply_for('price', lang, name=prod['name'], price=prod['price'], sizes=sizes)
         if intent == 'greeting':
+            self.last_reaction = '\U0001f44b'  # wave on greeting
             return self.reply_for('greeting', lang, shop=self.shop['shop']['name'])
         if intent == 'catalog':
+            self.last_reaction = '\U0001f4cb'  # clipboard on catalog
             return self.reply_for('catalog', lang, catalog=self.catalog_text())
         if intent == 'delivery':
+            self.last_reaction = '\U0001f69a'  # truck on delivery question
             return self.reply_for('delivery', lang, fees=self.fees_text(), delay=self.shop['delivery']['delay'])
         if intent == 'human':
+            self.last_reaction = '\U0001f440'
+            return self.reply_for('human', lang, phone=self.shop['shop']['whatsapp'])
+        if intent == 'complaint':
+            self.last_reaction = '\U0001f622'  # sad face on complaints
             return self.reply_for('human', lang, phone=self.shop['shop']['whatsapp'])
         if intent == 'thanks':
             self.last_reaction = '\u2764\ufe0f'  # heart on thanks

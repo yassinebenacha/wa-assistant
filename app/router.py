@@ -25,6 +25,12 @@ RULES = [
         r'\bfin\s+w?s?la?t?\b', r'\bwslat', r'\bwsalat', r'\bwsil\b',
         r'\bcommande\s+dyali\b', 'فين وصلات', 'فين طلبي', 'وصلات', 'طلبيتي',
     ]),
+    ('complaint', [
+        r'\bmochkil', r'\bmochkel', r'\bmushkil', r'\bproblem', r'\bplainte\b',
+        r'\bma3andich\b', r'\bma3ajebtni\b', r'\bghlat\b', r'\bkharaj\b',
+        r'\bd[ée][çc]', r'\bmauvais\b', r'\bbad\b', r'\bbroken\b',
+        'مشكل', 'مشكلة', 'شكاية', 'معجبتنيش', 'خرج',
+    ]),
     ('price', [
         r'\bprix\b', r'\bcombien\b', r'\bco[ûu]te\b', r'\bch7al\b', r'\bchhal\b',
         r'\btaman\b', r'\btarif\b', r'\bprice\b', r'\bhow much\b', r'\bcost\b',

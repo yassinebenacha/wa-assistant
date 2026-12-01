@@ -123,8 +123,23 @@ def test_reaction_reset_on_normal_message(tmp_path):
     from app.store import LocalJSONStore
     bot = Bot(store=LocalJSONStore(str(tmp_path / 'o.json')))
     bot.handle('212997', 'chokran bezzaf')
+    assert bot.last_reaction == '\u2764\ufe0f'
     bot.handle('212997', 'slm')
-    assert bot.last_reaction is None
+    assert bot.last_reaction == '\U0001f44b'  # greeting wave
+
+def test_reaction_intents(tmp_path):
+    from app.handler import Bot
+    from app.store import LocalJSONStore
+    bot = Bot(store=LocalJSONStore(str(tmp_path / 'o.json')))
+    bot.handle('212998', 'catalogue')
+    assert bot.last_reaction == '\U0001f4cb'
+    bot.handle('212998', 'chhal taman dial pull?')
+    assert bot.last_reaction == '\U0001f440'
+    bot.handle('212998', 'bghit nchri pull')
+    assert bot.last_reaction == '\U0001f44d'
+    bot2 = Bot(store=LocalJSONStore(str(tmp_path / 'o2.json')))
+    bot2.handle('212999', 'kayna mochkil, produit kharaj')
+    assert bot2.last_reaction == '\U0001f622'
 
 
 def test_mark_read_and_reaction_payloads(monkeypatch):
