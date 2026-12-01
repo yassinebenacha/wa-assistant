@@ -44,7 +44,8 @@ RULES = [
         r'\bcatalog', r'\bproduits?\b', r'\bcollection\b',
         r'\bvous\s+(avez|vendez)\b', r'\bchno\s+kayn\b', r'\bwach\s+kayn\b',
         r'\bchno\s+3and', r'\b3ndkom\b', r'\bwhat do you (have|sell)\b',
-        'شنو كاين', 'واش كاين', 'كتبيعو', 'شنو عندك',
+        r'\b3tini\b', r'\b3awtani\b',
+        'شنو كاين', 'واش كاين', 'كتبيعو', 'شنو عندك', 'كاطالوغ', 'الكاتالوغ', 'عطيني',
     ]),
     ('human', [
         r'\bhumain\b', r'\bparler\b', r'\bagent\b', r'\bresponsable\b',

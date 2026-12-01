@@ -131,7 +131,9 @@ class Bot:
         intent = detect_intent(text)
         llm_pid = None
         if intent == 'fallback':
-            # Rules missed: try the validated LLM fallback (no-op when not configured).
+            # Rules missed: the LLM is the primary brain now. First classify -
+            # a known intent gets the exact template (prices/stock stay from the
+            # catalog); otherwise the LLM writes the sales reply itself.
             try:
                 from app.llm import classify
                 res = classify(text, self.shop['products'])
@@ -139,6 +141,15 @@ class Bot:
                 res = None
             if res and res[0] != 'fallback':
                 intent, llm_pid = res
+            else:
+                try:
+                    from app.llm import answer
+                    smart = answer(text, self.shop)
+                except Exception:
+                    smart = None
+                if smart:
+                    self.last_reaction = '\U0001f440'
+                    return smart
 
         if intent == 'order':
             prod = find_product(text, self.shop['products']) or self._prod_by_id(llm_pid)
