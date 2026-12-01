@@ -13,6 +13,11 @@ def transcribe(audio_bytes, mime='audio/ogg'):
         if not key:
             raise RuntimeError('GROQ_API_KEY not set')
         return _groq(audio_bytes, mime, key)
+    if provider == 'nvidia':
+        key = os.environ.get('NVIDIA_WHISPER_API_KEY', '') or os.environ.get('NVIDIA_API_KEY', '')
+        if not key:
+            raise RuntimeError('NVIDIA_WHISPER_API_KEY / NVIDIA_API_KEY not set')
+        return _nvidia(audio_bytes, mime, key)
     if provider == 'gemini':
         key = os.environ.get('LLM_API_KEY', '')
         if not key:
@@ -35,6 +40,30 @@ def _groq(audio_bytes, mime, key):
             headers={'Authorization': 'Bearer ' + key},
             files={'file': ('voice' + _ext(mime), audio_bytes, mime)},
             data={'model': 'whisper-large-v3',
+                  'prompt': 'Moroccan Darija, Arabic or French WhatsApp voice message to a clothes shop.'},
+            timeout=30)
+    except requests.RequestException:
+        return None
+    if resp.status_code != 200:
+        return None
+    try:
+        text = (resp.json().get('text') or '').strip()
+    except ValueError:
+        return None
+    return text or None
+
+
+def _nvidia(audio_bytes, mime, key):
+    """NVIDIA NIM hosted Whisper (OpenAI-compatible audio endpoint)."""
+    import requests  # lazy
+    url = os.environ.get('NVIDIA_ASR_URL', 'https://integrate.api.nvidia.com/v1/audio/transcriptions')
+    model = os.environ.get('NVIDIA_ASR_MODEL', 'openai/whisper-large-v3')
+    try:
+        resp = requests.post(
+            url,
+            headers={'Authorization': 'Bearer ' + key},
+            files={'file': ('voice' + _ext(mime), audio_bytes, mime)},
+            data={'model': model, 'response_format': 'json',
                   'prompt': 'Moroccan Darija, Arabic or French WhatsApp voice message to a clothes shop.'},
             timeout=30)
     except requests.RequestException:

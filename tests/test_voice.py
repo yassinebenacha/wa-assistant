@@ -76,3 +76,35 @@ def test_no_key_raises(monkeypatch):
     monkeypatch.setenv('TRANSCRIBE_PROVIDER', 'groq')
     with pytest.raises(RuntimeError):
         T.transcribe(b'a', 'audio/ogg')
+
+
+def test_nvidia_transcribe_success(monkeypatch):
+    monkeypatch.setenv('TRANSCRIBE_PROVIDER', 'nvidia')
+    monkeypatch.setenv('NVIDIA_WHISPER_API_KEY', 'k1')
+    class R:
+        status_code = 200
+        def json(self):
+            return {'text': ' slm bghit nchri jeans '}
+    monkeypatch.setattr('requests.post', lambda *a, **k: R())
+    assert T.transcribe(b'a', 'audio/ogg') == 'slm bghit nchri jeans'
+
+
+def test_nvidia_transcribe_falls_back_to_text_key(monkeypatch):
+    monkeypatch.setenv('TRANSCRIBE_PROVIDER', 'nvidia')
+    monkeypatch.delenv('NVIDIA_WHISPER_API_KEY', raising=False)
+    monkeypatch.setenv('NVIDIA_API_KEY', 'k2')
+    class R:
+        status_code = 200
+        def json(self):
+            return {'text': 'salut'}
+    monkeypatch.setattr('requests.post', lambda *a, **k: R())
+    assert T.transcribe(b'a', 'audio/ogg') == 'salut'
+
+
+def test_nvidia_transcribe_http_error(monkeypatch):
+    monkeypatch.setenv('TRANSCRIBE_PROVIDER', 'nvidia')
+    monkeypatch.setenv('NVIDIA_WHISPER_API_KEY', 'k1')
+    class R:
+        status_code = 404
+    monkeypatch.setattr('requests.post', lambda *a, **k: R())
+    assert T.transcribe(b'a', 'audio/ogg') is None
