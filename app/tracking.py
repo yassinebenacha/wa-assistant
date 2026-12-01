@@ -2,21 +2,25 @@ from app.notify import STATUS_LABELS
 
 PROMPTS = {
     'ask_name': {
+        'en': 'What is the name on the order?',
         'ar': 'شنو السمية اللي طلبتي بيها؟',
         'fr': 'Quel nom avez-vous utilise pour la commande ?',
         'dz': 'Chno smiya li commanditi biha?',
     },
     'ask_phone': {
+        'en': 'What phone number did you order with?',
         'ar': 'شنو رقم التيليفون اللي طلبتي بيه؟',
         'fr': 'Et le numero de telephone utilise ?',
         'dz': 'W nmero dyalek li commanditi bih?',
     },
     'none': {
+        'en': 'I could not find an order with that info. Check the name and phone number.',
         'ar': 'ما لقينا حتى طلبية بهاد المعلومات. تأكد من السمية والرقم ولا صيفط "بنادم".',
         'fr': 'Aucune commande trouvee avec ces infos. Verifiez le nom et le numero, ou envoyez "humain".',
         'dz': 'Ma l9ina 7ta commande b had les infos. Chek smiya w nmero, wla seft "bnadem".',
     },
     'found': {
+        'en': 'Order #{order_id} ({product}) - status: {status}.',
         'ar': 'هادو الطلبيات ديالك:\n{lines}',
         'fr': 'Vos commandes :\n{lines}',
         'dz': 'Hadou les commandes dyalek:\n{lines}',
