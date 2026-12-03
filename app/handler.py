@@ -1,6 +1,6 @@
 import json, os, re, time
 from collections import defaultdict, deque
-from app.router import detect_intent, detect_lang, find_product, find_size, REPLIES
+from app.router import detect_intent, detect_lang, find_product, find_size, looks_like_question, REPLIES
 
 # "this one" / "hadak": a pointing word re-using the product just discussed.
 ANAPHORA_RE = re.compile(r'\b(hada|hadi|hadak|hado|hadhom|hadchi|this|celui|cela)\b')
@@ -134,6 +134,22 @@ class Bot:
         c = self._ctx(wa_id)
         c['turn'] += 1
         flow = self.sessions.get(wa_id)
+        if flow is not None and isinstance(flow, OrderFlow) and looks_like_question(text):
+            # A question mid-order is not an answer: pause the flow, answer it
+            # with the catalogue + current order as context, then re-ask the
+            # pending step. Never store the question as a name/city/etc.
+            smart = None
+            try:
+                from app.llm import answer
+                note = '[commande en cours: %s - attente: %s]' % (flow.draft_summary(), flow.current_step())
+                hist = list(c['history']) + [('bot', note)]
+                smart = answer(text, self.shop, history=hist)
+            except Exception:
+                smart = None
+            if smart:
+                self.last_reaction = '\U0001f440'
+                return smart + '\n' + flow.pending_prompt()
+            # No LLM answer available: fall through to the normal step logic.
         if flow is not None:
             reply, done = flow.handle(text)
             if done:
@@ -151,6 +167,11 @@ class Bot:
         intent = detect_intent(text)
         prod = find_product(text, self.shop['products'])
         llm_pid = None
+        if prod and intent in ('confirm', 'greeting', 'thanks') \
+                and re.search(r'\b(bghit|bghi|nchri|ncommandi|commander|order|buy)\b', text.lower()):
+            # "wakha bghit casquette": the verb of buying + a product = an order,
+            # whatever the greeting/yes words around it.
+            intent = 'order'
 
         if prod:
             c['last_pid'] = prod['id']

@@ -92,3 +92,67 @@ def test_confirm_requires_yes(tmp_path):
     r = bot.handle('212604', 'wakha')
     assert '#' in r
     assert len(bot.store.today()) == 1
+
+
+def test_midorder_question_pauses_answers_resumes(tmp_path, monkeypatch):
+    """The Dec 3 casquette test: a brand question at the qty step must be
+    answered (LLM, catalogue+order context), then the pending step re-asked."""
+    import app.llm as L
+    seen = {}
+    def fake_answer(text, shop, history=None):
+        seen['text'] = text
+        seen['history'] = history
+        return 'Les marques dispo: Adidas, Nike.'  # grounded in real run by catalog
+    monkeypatch.setattr(L, 'answer', fake_answer)
+    bot = make_bot(tmp_path)
+    bot.handle('212605', 'wakha bghit casquette')
+    r = bot.handle('212605', 'xnu jesmarque li kaynin')   # question at qty step
+    assert 'Les marques dispo' in r                        # question answered
+    assert 'wa7ed' in r                                    # pending step re-asked
+    assert any('casquette' in str(h).lower() or 'Casquette' in str(h) for h in seen['history'])
+    assert '212605' in bot.sessions                        # flow still alive
+    r = bot.handle('212605', 'majawbtinix xnu les marque d casqwute li kaynin')
+    assert 'Les marques dispo' in r and 'wa7ed' in r       # complaint-question also answered, NOT stored as an answer
+    r = bot.handle('212605', '2')                          # order resumes
+    assert 'smitek' in r
+
+
+def test_gibberish_name_rejected(tmp_path):
+    bot = make_bot(tmp_path)
+    bot.handle('212606', 'bghit nchri casquette')
+    bot.handle('212606', '1')
+    r = bot.handle('212606', 'xnu les marque')            # question-shaped name
+    assert 'smiya' in r.lower() or 'smitek' in r
+    r = bot.handle('212606', 'majawbtinix xnu les marque d casqwute li kaynin')
+    assert 'smiya' in r.lower()                            # long sentence not stored as name
+    r = bot.handle('212606', 'Karim Test')
+    assert 'nmero' in r.lower()                            # real name accepted
+
+
+def test_gibberish_city_rejected(tmp_path):
+    bot = make_bot(tmp_path)
+    bot.handle('212607', 'bghit nchri casquette')
+    bot.handle('212607', '1')
+    bot.handle('212607', 'Karim Test')
+    bot.handle('212607', '0612345678')
+    r = bot.handle('212607', 'bbfjf')                      # no vowels: not a city
+    assert 'mdina' in r.lower() or 'city' in r.lower() or 'ville' in r.lower()
+    assert bot.store.today() == []
+    r = bot.handle('212607', 'casa')
+    assert 'Total' in r                                    # real city passes
+
+
+def test_owner_command_still_works_and_non_owner_ignored(tmp_path):
+    bot = make_bot(tmp_path, owner=True) if False else make_bot(tmp_path)
+    bot.owner_phone = '212696545641'
+    bot.handle('212608', 'bghit nchri casquette')
+    bot.handle('212608', '1')
+    bot.handle('212608', 'Karim Test')
+    bot.handle('212608', '0612345678')
+    bot.handle('212608', 'casa')
+    bot.handle('212608', 'wakha')
+    r = bot.handle('212608', 'status #1 CANCELLED')       # not the owner: ignored
+    assert bot.store.today()[0]['status'] == 'NEW'
+    r = bot.handle('212696545641', 'status #1 CANCELLED')  # the owner: applied
+    assert 'CANCELLED' in r
+    assert bot.store.today()[0]['status'] == 'CANCELLED'

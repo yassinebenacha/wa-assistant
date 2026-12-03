@@ -1,6 +1,28 @@
-from app.router import detect_intent, AR_RE
+import re
+from app.router import detect_intent, AR_RE, looks_like_question
 
 CITY_ALIASES = {
+    'meknes': 'Meknes', 'meknès': 'Meknes', 'مكناس': 'Meknes',
+    'kenitra': 'Kenitra', 'القنيطرة': 'Kenitra',
+    'tetouan': 'Tetouan', 'تطوان': 'Tetouan',
+    'oujda': 'Oujda', 'وجدة': 'Oujda',
+    'safi': 'Safi', 'اسفي': 'Safi', 'آسفي': 'Safi',
+    'el jadida': 'El Jadida', 'eljadida': 'El Jadida', 'الجديدة': 'El Jadida',
+    'nador': 'Nador', 'الناظور': 'Nador',
+    'beni mellal': 'Beni Mellal', 'بني ملال': 'Beni Mellal',
+    'khemisset': 'Khemisset', 'الخميسات': 'Khemisset',
+    'taza': 'Taza', 'تازة': 'Taza',
+    'settat': 'Settat', 'سطات': 'Settat',
+    'mohammedia': 'Mohammedia', 'المحمدية': 'Mohammedia',
+    'essaouira': 'Essaouira', 'الصويرة': 'Essaouira',
+    'laayoune': 'Laayoune', 'العيون': 'Laayoune',
+    'dakhla': 'Dakhla', 'الداخلة': 'Dakhla',
+    'ouarzazate': 'Ouarzazate', 'ورزازات': 'Ouarzazate',
+    'sale': 'Sale', 'salé': 'Sale', 'سلا': 'Sale',
+    'temara': 'Temara', 'تمارة': 'Temara',
+    'berrechid': 'Berrechid', 'برشيد': 'Berrechid',
+    'khouribga': 'Khouribga', 'خريبكة': 'Khouribga',
+    'al hoceima': 'Al Hoceima', 'الحسيمة': 'Al Hoceima',
     'casa': 'Casablanca', 'casablanca': 'Casablanca', 'كازا': 'Casablanca', 'الدار البيضاء': 'Casablanca',
     'rabat': 'Rabat', 'الرباط': 'Rabat',
     'marrakech': 'Marrakech', 'مراكش': 'Marrakech',
@@ -58,6 +80,18 @@ PROMPTS = {
         'fr': 'Cette taille n\'existe pas. Tailles dispo : {sizes}',
         'dz': 'Had l9yas ma kaynch. L9yasat li kaynin: {sizes}',
     },
+    'bad_name': {
+        'en': 'That does not look like a name. Send just your name (first and last).',
+        'ar': 'هادشي ما بانش سمية. صيفط غير سميتك (السمية واللقب).',
+        'fr': 'Cela ne ressemble pas a un nom. Envoyez juste votre nom et prenom.',
+        'dz': 'Hadchi ma banch smiya. Seft ghir smitek (smiya w laqab).',
+    },
+    'bad_city': {
+        'en': 'I do not know that city. Send your delivery city (example: Casablanca).',
+        'ar': 'ما عرفتش هاد المدينة. صيفط مدينة التوصيل (مثال: الدار البيضاء).',
+        'fr': 'Ville inconnue. Envoyez votre ville de livraison (ex : Casablanca).',
+        'dz': 'Ma 3reftch had mdina. Seft mdina dyal livraison (matal: Casablanca).',
+    },
     'bad_phone': {
         'en': 'That phone number looks wrong. Try again (example: 0612345678)',
         'ar': 'رقم التيليفون ما صحيحش. عاود كتبو (مثال: 0612345678)',
@@ -87,6 +121,7 @@ class OrderFlow:
         self.shop = shop
         self.next_id = next_id
         self.data = {'product': product['name'], 'product_id': product['id']}
+        self._summary = None
         # Size the customer already named in the order message is kept:
         # no point asking again.
         if size:
@@ -100,6 +135,33 @@ class OrderFlow:
 
     def fee_for(self, city):
         return self.shop['delivery'].get(city, self.shop['delivery']['autre'])
+
+    def current_step(self):
+        return self.STEPS[self.step_idx]
+
+    def draft_summary(self):
+        parts = [self.product['name']]
+        if self.data.get('size'):
+            parts.append('taille ' + self.data['size'])
+        if self.data.get('qty'):
+            parts.append('x%d' % self.data['qty'])
+        return ', '.join(parts)
+
+    def pending_prompt(self):
+        """The question for the step the flow is waiting on - re-sent after a
+        mid-order question has been answered."""
+        cur = self.current_step()
+        if cur == 'size':
+            return self.t('size', sizes=' / '.join(self.product['sizes']))
+        if cur == 'qty':
+            return self.t('qty')
+        if cur == 'name':
+            return self.t('name')
+        if cur == 'phone':
+            return self.t('phone')
+        if cur == 'city':
+            return self.t('city')
+        return self._summary or self.t('reask')
 
     def start(self):
         if self.data.get('size'):
@@ -132,8 +194,10 @@ class OrderFlow:
             return self.t('name'), False
 
         if cur == 'name':
-            if len(t) < 2:
-                return self.t('name'), False
+            if (len(t) < 2 or len(t) > 40 or len(t.split()) > 4
+                    or any(ch.isdigit() for ch in t) or '?' in t
+                    or looks_like_question(t)):
+                return self.t('bad_name'), False
             self.data['name'] = t
             self.step_idx = 3
             return self.t('phone'), False
@@ -147,15 +211,23 @@ class OrderFlow:
             return self.t('city'), False
 
         if cur == 'city':
-            city = CITY_ALIASES.get(t.lower(), t.title())
+            city = CITY_ALIASES.get(t.lower())
+            if not city:
+                # Unknown cities are allowed (fee 'autre') only when the word is
+                # plausible: letters, and at least one vowel ("bbfjf" is not a city).
+                if re.fullmatch(r"[A-Za-zÀ-ÿ' \-]{2,25}", t) and re.search(r'[aeiouyàâäéèêëîïôöùûü]', t, re.I):
+                    city = t.title()
+                else:
+                    return self.t('bad_city'), False
             self.data['city'] = city
             self.data['delivery_fee'] = self.fee_for(city)
             self.data['total'] = self.data['qty'] * self.product['price'] + self.data['delivery_fee']
             self.step_idx = 5
-            return self.t('summary', qty=self.data['qty'], product=self.product['name'],
+            self._summary = self.t('summary', qty=self.data['qty'], product=self.product['name'],
                           size=self.data.get('size', '-'), name=self.data['name'],
                           phone=self.data['phone'], city=city,
-                          total=self.data['total'], fee=self.data['delivery_fee']), False
+                          total=self.data['total'], fee=self.data['delivery_fee'])
+            return self._summary, False
 
         if cur == 'confirm':
             # Only an explicit yes confirms; anything else re-asks instead of

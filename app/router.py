@@ -104,6 +104,20 @@ def detect_intent(text):
                     return intent
     return 'fallback'
 
+QUESTION_RE = re.compile(
+    r"(^\s*(xnu|chno|chnu|ch7al|chhal|fin|wach|wash|3lach|kifach|chno|combien|quel|quels|quelle|quelles|"
+    r"pourquoi|comment|what|which|how|why|where|when|who|est-ce)\b)"
+    r"|(\?\s*$)"
+    r"|(\b(do you|is there|are there|est ce|ma3and|walo|wolan)\b)"
+    r"|(\b(ma)?jawbtini)"
+    r"|(\bkay(n|na|nin|nna|nou)\b)", re.I)
+
+def looks_like_question(text):
+    """Mid-order, a question is not an answer: pause the flow and answer it.
+    Trigger words are safe inside order steps because real answers there are
+    a size, a number, a name, a phone or a city - none of these patterns."""
+    return bool(QUESTION_RE.search(text))
+
 SIZE_RE = re.compile(r'\b(XXXL|XXL|XL|XS|S|M|L)\b', re.I)
 
 def find_size(text, sizes):
