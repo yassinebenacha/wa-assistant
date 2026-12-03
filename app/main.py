@@ -37,12 +37,16 @@ if FastAPI is not None:
         for entry in payload.get('entry', []):
             for change in entry.get('changes', []):
                 live = bool(os.environ.get('WA_ACCESS_TOKEN') and os.environ.get('WA_PHONE_NUMBER_ID'))
-                for msg in change.get('value', {}).get('messages', []):
+                value = change.get('value', {})
+                # Reply from the same WhatsApp number the customer messaged
+                # (test number AND real number both work on one deployment).
+                pnid = value.get('metadata', {}).get('phone_number_id')
+                for msg in value.get('messages', []):
                     mtype = msg.get('type')
                     if live and msg.get('id'):
                         try:
                             from app.whatsapp import mark_read
-                            mark_read(msg['id'])  # blue ticks + typing indicator
+                            mark_read(msg['id'], phone_id=pnid)  # blue ticks + typing indicator
                         except Exception:
                             pass
                     reply = None
@@ -59,20 +63,21 @@ if FastAPI is not None:
                     if live and bot.last_reaction and msg.get('id'):
                         try:
                             from app.whatsapp import send_reaction
-                            send_reaction(msg['from'], msg['id'], bot.last_reaction)
+                            send_reaction(msg['from'], msg['id'], bot.last_reaction, phone_id=pnid)
                         except Exception:
                             pass
                     if reply:
-                        replies.append({'to': msg['from'], 'text': reply})
+                        replies.append({'to': msg['from'], 'text': reply, 'phone_id': pnid})
         # Live mode: send replies + drained outbox via Graph API when creds exist.
         sent = 0
         if os.environ.get('WA_ACCESS_TOKEN') and os.environ.get('WA_PHONE_NUMBER_ID'):
             import logging
             from app.whatsapp import send_text
-            queue = [(r['to'], r['text']) for r in replies] + list(bot.outbox.messages)
-            for to, text in queue:
+            queue = [(r['to'], r['text'], r.get('phone_id')) for r in replies]
+            queue += [(to, text, None) for to, text in bot.outbox.messages]
+            for to, text, pid in queue:
                 try:
-                    send_text(to, text)
+                    send_text(to, text, phone_id=pid)
                     sent += 1
                 except Exception:
                     logging.exception('send_text failed to %s', to)
