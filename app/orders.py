@@ -196,7 +196,8 @@ class OrderFlow:
         if cur == 'name':
             if (len(t) < 2 or len(t) > 40 or len(t.split()) > 4
                     or any(ch.isdigit() for ch in t) or '?' in t
-                    or looks_like_question(t)):
+                    or looks_like_question(t)
+                    or not re.search(r'[aeiouyàâäéèêëîïôöùûü]', t, re.I)):
                 return self.t('bad_name'), False
             self.data['name'] = t
             self.step_idx = 3

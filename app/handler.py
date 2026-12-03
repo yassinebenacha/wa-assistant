@@ -145,6 +145,8 @@ class Bot:
                 hist = list(c['history']) + [('bot', note)]
                 smart = answer(text, self.shop, history=hist)
             except Exception:
+                import logging
+                logging.exception('mid-order answer failed')
                 smart = None
             if smart:
                 self.last_reaction = '\U0001f440'
