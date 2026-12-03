@@ -1,4 +1,4 @@
-from app.router import detect_intent
+from app.router import detect_intent, AR_RE
 
 CITY_ALIASES = {
     'casa': 'Casablanca', 'casablanca': 'Casablanca', 'كازا': 'Casablanca', 'الدار البيضاء': 'Casablanca',
@@ -64,6 +64,12 @@ PROMPTS = {
         'fr': 'Numero invalide. Reessayez (ex : 0612345678)',
         'dz': 'Nmero ma s7i7ch. 3awed kteb (matal: 0612345678)',
     },
+    'reask': {
+        'en': 'Please confirm: reply "yes" to place the order, or "cancel".',
+        'ar': 'أكد الطلبية: جاوب "نعم" باش تسالي، ولا "إلغاء".',
+        'fr': 'Confirmez la commande : repondez "oui" ou "annuler".',
+        'dz': 'Confirmi commande dyalek: jweeb "wakha" wla "annuler".',
+    },
     'cancelled': {
         'en': 'Order cancelled. Anything else?',
         'ar': 'تإلغات الطلبية. إلا بغيتي تعاود، صيفط "بغيت نشري" + المنتج.',
@@ -75,13 +81,19 @@ PROMPTS = {
 class OrderFlow:
     STEPS = ['size', 'qty', 'name', 'phone', 'city', 'confirm']
 
-    def __init__(self, product, lang, shop, next_id):
+    def __init__(self, product, lang, shop, next_id, size=None):
         self.product = product
         self.lang = lang
         self.shop = shop
         self.next_id = next_id
         self.data = {'product': product['name'], 'product_id': product['id']}
-        self.step_idx = 0 if product['sizes'] else 1
+        # Size the customer already named in the order message is kept:
+        # no point asking again.
+        if size:
+            self.data['size'] = size
+            self.step_idx = 1
+        else:
+            self.step_idx = 0 if product['sizes'] else 1
 
     def t(self, key, **kw):
         return PROMPTS[key][self.lang].format(**kw)
@@ -90,6 +102,8 @@ class OrderFlow:
         return self.shop['delivery'].get(city, self.shop['delivery']['autre'])
 
     def start(self):
+        if self.data.get('size'):
+            return self.t('qty')
         if self.product['sizes']:
             return self.t('size', sizes=' / '.join(self.product['sizes']))
         self.data['size'] = '-'
@@ -97,6 +111,8 @@ class OrderFlow:
 
     def handle(self, text):
         t = text.strip()
+        if AR_RE.search(t):
+            self.lang = 'ar'  # customer switched to Arabic script mid-order
         if detect_intent(t) == 'cancel':
             return self.t('cancelled'), 'cancelled'
         cur = self.STEPS[self.step_idx]
@@ -142,6 +158,10 @@ class OrderFlow:
                           total=self.data['total'], fee=self.data['delivery_fee']), False
 
         if cur == 'confirm':
+            # Only an explicit yes confirms; anything else re-asks instead of
+            # silently placing (or losing) the order.
+            if detect_intent(t) != 'confirm':
+                return self.t('reask'), False
             self.data['order_id'] = self.next_id
             self.data['status'] = 'NEW'
             return self.t('done', order_id=self.next_id), 'done'

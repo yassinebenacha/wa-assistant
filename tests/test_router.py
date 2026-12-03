@@ -44,8 +44,8 @@ CASES = [
     ("je veux annuler ma commande", 'cancel', 'fr'),
     ("vous avez quoi comme produits ?", 'catalog', 'fr'),
     # --- Mixed ---
-    ("salam, combien coûte le pull ?", 'price', 'fr'),
-    ("bghit ncommandi, c'est possible la livraison?", 'delivery', 'fr'),
+    ("salam, combien coûte le pull ?", 'price', 'dz'),  # Darija-first: mixed messages answer in Darija
+    ("bghit ncommandi, c'est possible la livraison?", 'delivery', 'dz'),
 ]
 
 @pytest.mark.parametrize("text,intent,lang", CASES)

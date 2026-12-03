@@ -1,0 +1,94 @@
+"""Conversation memory: the bot keeps per-user context across messages.
+Reproduces the real WhatsApp conversation from Dec 3 where the bot lost the
+product between turns, answered in the wrong language and re-dumped the
+catalogue instead of advancing the order."""
+import pytest
+from app.handler import Bot
+from app.store import LocalJSONStore
+
+
+def make_bot(tmp_path):
+    return Bot(store=LocalJSONStore(str(tmp_path / 'orders.json')))
+
+
+def test_bare_product_mention_gives_price_not_catalogue(tmp_path):
+    bot = make_bot(tmp_path)
+    reply = bot.handle('212600', 'tshirt basique')
+    assert 'T-shirt basique' in reply and '79' in reply
+    assert 'Pull en laine' not in reply  # no catalogue dump
+
+
+def test_order_with_only_size_keeps_product_from_context(tmp_path):
+    bot = make_bot(tmp_path)
+    bot.handle('212600', 'tshirt basique')          # establishes the product
+    reply = bot.handle('212600', 'bghit nchri taille XL')
+    # order started, size XL already kept: bot asks quantity, NOT "which product?"
+    assert 'wa7ed' in reply or 'exemplaires' in reply or 'How many' in reply
+    assert 'smiya dyal produit' not in reply
+    # and it answered in Darija, not French
+    assert 'Que voulez-vous' not in reply
+
+
+def test_full_darija_order_end_to_end(tmp_path):
+    bot = make_bot(tmp_path)
+    assert 'T-shirt basique' in bot.handle('212600', 'كاطالووغ')          # catalogue
+    r = bot.handle('212600', 'T-shirt basique : 79')                     # echoes the product line
+    assert 'T-shirt basique' in r and '79' in r
+    r = bot.handle('212600', 'bghit nchri taille XL')                    # order, size included
+    assert 'wa7ed' in r
+    r = bot.handle('212600', '1')                                        # qty
+    assert 'smitek' in r
+    r = bot.handle('212600', 'Yassine Test')                             # name
+    assert 'nmero' in r.lower() or 'Nmero' in r
+    r = bot.handle('212600', '0696545641')                               # phone
+    assert 'Mdina' in r or 'mdina' in r.lower()
+    r = bot.handle('212600', 'casa')                                     # city -> summary
+    assert 'XL' in r and 'T-shirt basique' in r and 'Total' in r
+    r = bot.handle('212600', 'wakha')                                    # confirm
+    assert '#' in r and ('Wslatna' in r or 'reçue' in r or 'received' in r)
+    orders = bot.store.today()
+    assert len(orders) == 1
+    o = orders[0]
+    assert o['product'] == 'T-shirt basique' and o['size'] == 'XL'
+    assert o['phone'] == '0696545641' and o['city'] == 'Casablanca'
+
+
+def test_hada_points_at_last_product_after_order_none(tmp_path):
+    bot = make_bot(tmp_path)
+    r = bot.handle('212601', 'bghit nchri')       # no product, no context: ask which
+    assert 'produit' in r or 'smiya' in r
+    r = bot.handle('212601', 'tshirt basique')    # the answer -> order starts
+    assert 'l9yas' in r or 'size' in r.lower() or 'taille' in r.lower()
+
+
+def test_hada_after_price_question_starts_from_context(tmp_path):
+    bot = make_bot(tmp_path)
+    bot.handle('212602', 'chhal taman dial tshirt?')  # product in context
+    r = bot.handle('212602', 'bghit nchri hada')      # "I want to buy this one"
+    assert 'wa7ed' in r or 'l9yas' in r or 'taille' in r.lower()
+    assert 'Que voulez-vous' not in r and 'smiya dyal produit' not in r
+
+
+def test_context_expires_after_a_few_turns(tmp_path):
+    bot = make_bot(tmp_path)
+    bot.handle('212603', 'tshirt basique')
+    for i in range(5):  # unrelated small talk pushes the product out of context
+        bot.handle('212603', 'chokran bzaf')
+    r = bot.handle('212603', 'bghit nchri')
+    assert 'produit' in r or 'smiya' in r  # now it must ask again
+
+
+def test_confirm_requires_yes(tmp_path):
+    bot = make_bot(tmp_path)
+    bot.handle('212604', 'bghit nchri tshirt')
+    bot.handle('212604', 'XL')
+    bot.handle('212604', '2')
+    bot.handle('212604', 'Test Name')
+    bot.handle('212604', '0612345678')
+    bot.handle('212604', 'Rabat')
+    r = bot.handle('212604', 'hmm ma3rftch')  # not a yes
+    assert '#' not in r or 'confirm' in r.lower() or 'Confirmi' in r
+    assert bot.store.today() == []            # nothing placed
+    r = bot.handle('212604', 'wakha')
+    assert '#' in r
+    assert len(bot.store.today()) == 1

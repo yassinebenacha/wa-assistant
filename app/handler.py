@@ -1,6 +1,10 @@
-import json, os, time
+import json, os, re, time
 from collections import defaultdict, deque
-from app.router import detect_intent, detect_lang, find_product, REPLIES
+from app.router import detect_intent, detect_lang, find_product, find_size, REPLIES
+
+# "this one" / "hadak": a pointing word re-using the product just discussed.
+ANAPHORA_RE = re.compile(r'\b(hada|hadi|hadak|hado|hadhom|hadchi|this|celui|cela)\b')
+CONTEXT_TURNS = 3  # how many customer turns a mentioned product stays usable
 from app.orders import OrderFlow
 from app.tracking import TrackFlow
 from app.owner import parse_owner_command
@@ -28,6 +32,7 @@ class Bot:
         self.owner_phone = owner_phone or os.environ.get('OWNER_PHONE', '')
         self.outbox = outbox or Outbox()
         self.sessions = {}     # wa_id -> OrderFlow | TrackFlow
+        self.ctx = {}          # wa_id -> {'last_pid','last_pid_turn','turn','history','expecting'}
         self._next_id = 1
         self._seen_ids = set()  # idempotency: processed WhatsApp message ids
         self._rate = defaultdict(deque)
@@ -92,6 +97,11 @@ class Bot:
         return None
 
     # --- main entry ---
+    def _ctx(self, wa_id):
+        return self.ctx.setdefault(wa_id, {
+            'last_pid': None, 'last_pid_turn': -CONTEXT_TURNS - 1,
+            'turn': 0, 'history': deque(maxlen=8), 'expecting': None})
+
     def handle(self, wa_id, text, message_id=None):
         if message_id is not None:
             if message_id in self._seen_ids:
@@ -100,7 +110,14 @@ class Bot:
         if self._limited(wa_id):
             return None
         self.last_reaction = None
+        reply = self._route(wa_id, text)
+        if reply:
+            c = self._ctx(wa_id)
+            c['history'].append(('customer', text))
+            c['history'].append(('bot', reply))
+        return reply
 
+    def _route(self, wa_id, text):
         # Owner commands are bound to the verified owner number only.
         if self.owner_phone and wa_id == self.owner_phone:
             cmd = parse_owner_command(text)
@@ -114,11 +131,14 @@ class Bot:
             if text.strip().lower() in ('resume', 'résumé', 'summary'):
                 return self.daily_summary()
 
+        c = self._ctx(wa_id)
+        c['turn'] += 1
         flow = self.sessions.get(wa_id)
         if flow is not None:
             reply, done = flow.handle(text)
             if done:
                 self.sessions.pop(wa_id, None)
+                c['expecting'] = None
                 if isinstance(flow, OrderFlow) and done == 'done':
                     order = self.store.create(flow.data)
                     self._next_id = max(self._next_id, order['order_id'] + 1)
@@ -129,14 +149,37 @@ class Bot:
 
         lang = detect_lang(text)
         intent = detect_intent(text)
+        prod = find_product(text, self.shop['products'])
         llm_pid = None
+
+        if prod:
+            c['last_pid'] = prod['id']
+            c['last_pid_turn'] = c['turn']
+            if c['expecting'] == 'product':
+                # The bot just asked "which product?" and this is the answer.
+                intent = 'order'
+                c['expecting'] = None
+            elif intent == 'fallback':
+                # A bare product mention shows ITS price line, never the whole
+                # catalogue again.
+                intent = 'price'
+
+        if prod is None and c['last_pid'] is not None \
+                and c['turn'] - c['last_pid_turn'] <= CONTEXT_TURNS \
+                and ANAPHORA_RE.search(text.lower()):
+            prod = self._prod_by_id(c['last_pid'])
+            if intent == 'fallback':
+                intent = 'order' if c['expecting'] == 'product' else 'price'
+                c['expecting'] = None
+
         if intent == 'fallback':
             # Rules missed: the LLM is the primary brain now. First classify -
             # a known intent gets the exact template (prices/stock stay from the
             # catalog); otherwise the LLM writes the sales reply itself.
+            hist = list(c['history'])
             try:
                 from app.llm import classify
-                res = classify(text, self.shop['products'])
+                res = classify(text, self.shop['products'], history=hist)
             except Exception:
                 res = None
             if res and res[0] != 'fallback':
@@ -144,7 +187,7 @@ class Bot:
             else:
                 try:
                     from app.llm import answer
-                    smart = answer(text, self.shop)
+                    smart = answer(text, self.shop, history=hist)
                 except Exception:
                     smart = None
                 if smart:
@@ -152,10 +195,19 @@ class Bot:
                     return smart
 
         if intent == 'order':
-            prod = find_product(text, self.shop['products']) or self._prod_by_id(llm_pid)
             if not prod:
+                prod = self._prod_by_id(llm_pid)
+            if not prod and c['last_pid'] is not None \
+                    and c['turn'] - c['last_pid_turn'] <= CONTEXT_TURNS:
+                # "bghit nchri taille XL" right after discussing a product:
+                # the product is the one from the last turns, never re-ask.
+                prod = self._prod_by_id(c['last_pid'])
+            if not prod:
+                c['expecting'] = 'product'
                 return self.reply_for('order_none', lang)
-            flow = OrderFlow(prod, lang, self.shop, self._next_id)
+            c['expecting'] = None
+            size = find_size(text, prod['sizes'])
+            flow = OrderFlow(prod, lang, self.shop, self._next_id, size=size)
             self.sessions[wa_id] = flow
             self.last_reaction = '\U0001f44d'  # thumbs up on order start
             return flow.start()
@@ -166,7 +218,7 @@ class Bot:
             self.last_reaction = '\U0001f440'  # eyes: looking into it
             return TP['ask_name'][lang]
         if intent == 'price':
-            prod = find_product(text, self.shop['products']) or self._prod_by_id(llm_pid)
+            prod = prod or self._prod_by_id(llm_pid)
             if not prod:
                 return self.reply_for('price_none', lang)
             if lang == 'ar':

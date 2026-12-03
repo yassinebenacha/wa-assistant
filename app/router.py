@@ -9,6 +9,13 @@ confirmer oui coute coute possible parler humain avez vendez quoi
 comme beaucoup je une bonsoir
 """.split())
 
+DZ_HINTS = set("""
+bghit bghiti nchri ncommandi chno ch7al chhal fin wach dyal dyalek dyali dyalna
+kayn kayna hada hadi hadak bezaf bzaf wakha daba 3la 3and 3ndkom smiya l9yas
+taman nmero mdina 3afak ghadi mzyan kifach bslama lia 3liya bik m3a wla wlla
+bach seft sefti tcommandi t3ref sat mabghit mabghitch nhder nehder salam slm
+""".split())
+
 EN_HINTS = set("""
 hello hi hey price much cost buy order want products sell have delivery
 shipping deliver time days catalog thanks thank please yes cancel
@@ -45,7 +52,7 @@ RULES = [
         r'\bvous\s+(avez|vendez)\b', r'\bchno\s+kayn\b', r'\bwach\s+kayn\b',
         r'\bchno\s+3and', r'\b3ndkom\b', r'\bwhat do you (have|sell)\b',
         r'\b3tini\b', r'\b3awtani\b',
-        'شنو كاين', 'واش كاين', 'كتبيعو', 'شنو عندك', 'كاطالوغ', 'الكاتالوغ', 'عطيني',
+        'شنو كاين', 'واش كاين', 'كتبيعو', 'شنو عندك', 'كاطالوغ', 'كاطالووغ', 'كتالوغ', 'الكاتالوغ', 'عطيني',
     ]),
     ('human', [
         r'\bhumain\b', r'\bparler\b', r'\bagent\b', r'\bresponsable\b',
@@ -75,6 +82,10 @@ def detect_lang(text):
     if AR_RE.search(text):
         return 'ar'
     toks = set(re.findall(r"[a-zàâäéèêëîïôöùûüç']+", text.lower()))
+    # Darija (Arabizi) first: Darija messages borrow French words like "taille"
+    # and "commande"; a French reply to a Darija message reads as not listening.
+    if toks & DZ_HINTS:
+        return 'dz'
     if toks & FR_HINTS:
         return 'fr'
     if toks & EN_HINTS:
@@ -92,6 +103,16 @@ def detect_intent(text):
                 if p in t:
                     return intent
     return 'fallback'
+
+SIZE_RE = re.compile(r'\b(XXXL|XXL|XL|XS|S|M|L)\b', re.I)
+
+def find_size(text, sizes):
+    """A size word from the message, validated against the product's sizes."""
+    m = SIZE_RE.search(text)
+    if not m:
+        return None
+    s = m.group(1).upper()
+    return s if s in sizes else None
 
 def find_product(text, products):
     t = text.lower()
