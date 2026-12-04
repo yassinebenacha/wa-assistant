@@ -120,7 +120,7 @@ class OrderFlow:
         self.lang = lang
         self.shop = shop
         self.next_id = next_id
-        self.data = {'product': product['name'], 'product_id': product['id']}
+        self.data = {'product': product['name'], 'product_id': product['id'], 'lang': lang}
         if product_brand(product):
             self.data['brand'] = product_brand(product)
         self._summary = None
@@ -168,6 +168,39 @@ class OrderFlow:
     def done_message(self, order_id):
         return self.t('done', order_id=order_id)
 
+    def to_state(self):
+        return {
+            'flow_type': 'order',
+            'step': self.current_step(),
+            'data': {
+                'product_id': self.product['id'],
+                'lang': self.lang,
+                'step_idx': self.step_idx,
+                'data': dict(self.data),
+                'summary': self._summary,
+            },
+        }
+
+    @classmethod
+    def from_state(cls, state, shop):
+        payload = state.get('data') or {}
+        pid = payload.get('product_id')
+        prod = next((p for p in shop['products'] if p['id'] == pid), None)
+        if not prod:
+            return None
+        lang = payload.get('lang', 'dz')
+        flow = cls(prod, lang, shop)
+        step_idx = payload.get('step_idx')
+        if isinstance(step_idx, int) and 0 <= step_idx < len(cls.STEPS):
+            flow.step_idx = step_idx
+        elif state.get('step') in cls.STEPS:
+            flow.step_idx = cls.STEPS.index(state['step'])
+        if isinstance(payload.get('data'), dict):
+            flow.data = dict(payload['data'])
+            flow.data.setdefault('lang', lang)
+        flow._summary = payload.get('summary')
+        return flow
+
     def start(self):
         if self.data.get('size'):
             return self.t('qty')
@@ -180,6 +213,7 @@ class OrderFlow:
         t = text.strip()
         if AR_RE.search(t):
             self.lang = 'ar'  # customer switched to Arabic script mid-order
+            self.data['lang'] = 'ar'
         if detect_intent(t) == 'cancel':
             return self.t('cancelled'), 'cancelled'
         cur = self.STEPS[self.step_idx]

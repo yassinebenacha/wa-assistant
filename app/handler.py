@@ -9,7 +9,7 @@ from app.orders import OrderFlow
 from app.tracking import TrackFlow
 from app.owner import parse_owner_command
 from app.notify import Outbox, owner_notification, status_update
-from app.store import DuplicateOrderError, LocalJSONStore
+from app.store import DuplicateOrderError, LocalJSONStore, store_from_env
 
 DATA_PATH = os.path.join(os.path.dirname(__file__), '..', 'data', 'demo_shop.json')
 DEFAULT_STORE = os.path.join(os.path.dirname(__file__), '..', 'data', 'orders.json')
@@ -27,15 +27,32 @@ class Bot:
     later (validated against the same intents before any reply goes out)."""
 
     def __init__(self, shop=None, store=None, owner_phone=None, outbox=None):
-        self.shop = shop or load_shop()
-        self.store = store or LocalJSONStore(DEFAULT_STORE)
+        self.store = store or store_from_env(DEFAULT_STORE)
+        self._fixed_shop = shop
+        self._shop = shop if shop is not None else (
+            self.store.load_shop() if hasattr(self.store, 'load_shop') else load_shop()
+        )
         self.owner_phone = owner_phone or os.environ.get('OWNER_PHONE', '')
         self.outbox = outbox or Outbox()
         self.sessions = {}     # wa_id -> OrderFlow | TrackFlow
         self.ctx = {}          # wa_id -> {'last_pid','last_pid_turn','turn','history','expecting'}
+        self._hydrated = set() # wa_ids already checked against persisted Sessions
         self._seen_ids = set()  # idempotency: processed WhatsApp message ids
         self._rate = defaultdict(deque)
         self.last_reaction = None  # emoji to react to the message just handled
+
+    @property
+    def shop(self):
+        if self._fixed_shop is not None:
+            return self._fixed_shop
+        if hasattr(self.store, 'load_shop'):
+            self._shop = self.store.load_shop()
+        return self._shop
+
+    @shop.setter
+    def shop(self, value):
+        self._fixed_shop = value
+        self._shop = value
 
     # --- plumbing ---
     def _limited(self, wa_id):
@@ -101,6 +118,51 @@ class Bot:
             'last_pid': None, 'last_pid_turn': -CONTEXT_TURNS - 1,
             'turn': 0, 'history': deque(maxlen=8), 'expecting': None})
 
+    def _hydrate_session(self, wa_id):
+        if wa_id in self._hydrated or not hasattr(self.store, 'load_session'):
+            return
+        self._hydrated.add(wa_id)
+        if wa_id in self.sessions or wa_id in self.ctx:
+            return
+        saved = self.store.load_session(wa_id)
+        if not saved:
+            return
+        c_data = saved.get('ctx') or {}
+        self.ctx[wa_id] = {
+            'last_pid': c_data.get('last_pid'),
+            'last_pid_turn': c_data.get('last_pid_turn', -CONTEXT_TURNS - 1),
+            'turn': c_data.get('turn', 0),
+            'history': deque(c_data.get('history', []), maxlen=8),
+            'expecting': c_data.get('expecting'),
+        }
+        f_data = saved.get('flow')
+        if f_data:
+            ftype = f_data.get('flow_type')
+            if ftype == 'order':
+                flow = OrderFlow.from_state(f_data, self.shop)
+            elif ftype == 'track':
+                flow = TrackFlow.from_state(f_data, self.store)
+            else:
+                flow = None
+            if flow is not None:
+                self.sessions[wa_id] = flow
+
+    def _sync_session(self, wa_id, had_flow, prev_pid, prev_expecting):
+        if not hasattr(self.store, 'save_session'):
+            return
+        flow = self.sessions.get(wa_id)
+        c = self.ctx.get(wa_id)
+        new_pid = c['last_pid'] if c else None
+        new_expecting = c['expecting'] if c else None
+        if flow is not None:
+            self.store.save_session(wa_id, {'flow': flow.to_state(), 'ctx': c or {}})
+        elif had_flow:
+            # Flow just completed or was cancelled: clear the row.
+            self.store.delete_session(wa_id)
+        elif (new_pid != prev_pid and new_pid is not None) or (
+                new_expecting != prev_expecting and new_expecting is not None):
+            self.store.save_session(wa_id, {'flow': None, 'ctx': c or {}})
+
     def handle(self, wa_id, text, message_id=None):
         if message_id is not None:
             if message_id in self._seen_ids:
@@ -109,11 +171,16 @@ class Bot:
         if self._limited(wa_id):
             return None
         self.last_reaction = None
+        self._hydrate_session(wa_id)
+        had_flow = wa_id in self.sessions
+        prev_pid = self.ctx[wa_id]['last_pid'] if wa_id in self.ctx else None
+        prev_expecting = self.ctx[wa_id]['expecting'] if wa_id in self.ctx else None
         reply = self._route(wa_id, text)
         if reply:
             c = self._ctx(wa_id)
             c['history'].append(('customer', text))
             c['history'].append(('bot', reply))
+        self._sync_session(wa_id, had_flow, prev_pid, prev_expecting)
         return reply
 
     def _route(self, wa_id, text):
@@ -134,6 +201,12 @@ class Bot:
                 return 'Commande #{} -> {}. Client notifie.'.format(order_id, status)
             if text.strip().lower() in ('resume', 'résumé', 'summary'):
                 return self.daily_summary()
+            if text.strip().lower() == 'reload':
+                if hasattr(self.store, 'reload_shop'):
+                    shop = self.store.reload_shop()
+                    self._shop = shop
+                    return 'Catalogue recharge ({} produits).'.format(len(shop['products']))
+                return 'Catalogue local actif ({} produits).'.format(len(self.shop['products']))
 
         c = self._ctx(wa_id)
         c['turn'] += 1

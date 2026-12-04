@@ -34,6 +34,23 @@ class TrackFlow:
         self.step = 'name'
         self.name = None
 
+    def to_state(self):
+        return {
+            'flow_type': 'track',
+            'step': self.step,
+            'data': {'lang': self.lang, 'name': self.name},
+        }
+
+    @classmethod
+    def from_state(cls, state, store):
+        payload = state.get('data') or {}
+        flow = cls(payload.get('lang', 'dz'), store)
+        step = state.get('step')
+        if step in ('name', 'phone'):
+            flow.step = step
+        flow.name = payload.get('name')
+        return flow
+
     def handle(self, text):
         t = text.strip()
         if self.step == 'name':
