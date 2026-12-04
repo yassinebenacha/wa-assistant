@@ -9,7 +9,7 @@ from app.orders import OrderFlow
 from app.tracking import TrackFlow
 from app.owner import parse_owner_command
 from app.notify import Outbox, owner_notification, status_update
-from app.store import LocalJSONStore
+from app.store import DuplicateOrderError, LocalJSONStore
 
 DATA_PATH = os.path.join(os.path.dirname(__file__), '..', 'data', 'demo_shop.json')
 DEFAULT_STORE = os.path.join(os.path.dirname(__file__), '..', 'data', 'orders.json')
@@ -33,7 +33,6 @@ class Bot:
         self.outbox = outbox or Outbox()
         self.sessions = {}     # wa_id -> OrderFlow | TrackFlow
         self.ctx = {}          # wa_id -> {'last_pid','last_pid_turn','turn','history','expecting'}
-        self._next_id = 1
         self._seen_ids = set()  # idempotency: processed WhatsApp message ids
         self._rate = defaultdict(deque)
         self.last_reaction = None  # emoji to react to the message just handled
@@ -123,9 +122,14 @@ class Bot:
             cmd = parse_owner_command(text)
             if cmd:
                 order_id, status = cmd
-                order = self.store.update_status(order_id, status)
+                try:
+                    order = self.store.update_status(order_id, status)
+                except DuplicateOrderError as err:
+                    return ('Erreur: {} commandes portent le numero #{}. '
+                            'Aucune mise a jour effectuee et aucun client notifie.').format(
+                                err.count, order_id)
                 if not order:
-                    return 'Commande #{} introuvable.'.format(order_id)
+                    return 'Erreur: commande #{} introuvable. Aucun client notifie.'.format(order_id)
                 self.outbox.send(order['phone'], status_update(order, 'fr'))
                 return 'Commande #{} -> {}. Client notifie.'.format(order_id, status)
             if text.strip().lower() in ('resume', 'résumé', 'summary'):
@@ -155,14 +159,16 @@ class Bot:
         if flow is not None:
             reply, done = flow.handle(text)
             if done:
-                self.sessions.pop(wa_id, None)
-                c['expecting'] = None
                 if isinstance(flow, OrderFlow) and done == 'done':
                     order = self.store.create(flow.data)
-                    self._next_id = max(self._next_id, order['order_id'] + 1)
+                    self.sessions.pop(wa_id, None)
+                    c['expecting'] = None
                     self.last_reaction = '\u2705'  # order confirmed
                     if self.owner_phone:
                         self.outbox.send(self.owner_phone, owner_notification(order))
+                    return flow.done_message(order['order_id'])
+                self.sessions.pop(wa_id, None)
+                c['expecting'] = None
             return reply
 
         lang = detect_lang(text)
@@ -230,7 +236,7 @@ class Bot:
                 return self.reply_for('order_none', lang)
             c['expecting'] = None
             size = find_size(text, prod['sizes'])
-            flow = OrderFlow(prod, lang, self.shop, self._next_id, size=size)
+            flow = OrderFlow(prod, lang, self.shop, size=size)
             self.sessions[wa_id] = flow
             self.last_reaction = '\U0001f44d'  # thumbs up on order start
             return flow.start()

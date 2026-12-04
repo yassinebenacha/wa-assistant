@@ -115,7 +115,7 @@ PROMPTS = {
 class OrderFlow:
     STEPS = ['size', 'qty', 'name', 'phone', 'city', 'confirm']
 
-    def __init__(self, product, lang, shop, next_id, size=None):
+    def __init__(self, product, lang, shop, next_id=None, size=None):
         self.product = product
         self.lang = lang
         self.shop = shop
@@ -164,6 +164,9 @@ class OrderFlow:
         if cur == 'city':
             return self.t('city')
         return self._summary or self.t('reask')
+
+    def done_message(self, order_id):
+        return self.t('done', order_id=order_id)
 
     def start(self):
         if self.data.get('size'):
@@ -237,8 +240,10 @@ class OrderFlow:
             # silently placing (or losing) the order.
             if detect_intent(t) != 'confirm':
                 return self.t('reask'), False
-            self.data['order_id'] = self.next_id
             self.data['status'] = 'NEW'
-            return self.t('done', order_id=self.next_id), 'done'
+            if self.next_id is not None:
+                self.data['order_id'] = self.next_id
+                return self.done_message(self.next_id), 'done'
+            return '', 'done'
 
         return self.t('cancelled'), 'cancelled'
