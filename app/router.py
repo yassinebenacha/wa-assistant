@@ -128,6 +128,17 @@ def find_size(text, sizes):
     s = m.group(1).upper()
     return s if s in sizes else None
 
+def product_brand(prod):
+    """The product's brand, whitespace-normalised, or '' when the catalogue
+    has none (absent, empty, None). Brand is optional and never guessed."""
+    return ' '.join(str(prod.get('brand') or '').split())
+
+def product_label(prod):
+    """Display name for customer replies: 'Casquette (Brand)' when the
+    catalogue has a brand, the plain name otherwise."""
+    brand = product_brand(prod)
+    return '%s (%s)' % (prod['name'], brand) if brand else prod['name']
+
 def find_product(text, products):
     t = text.lower()
     for prod in products:
@@ -156,10 +167,10 @@ REPLIES = {
         'dz': 'Chkoun produit li bghiti t3ref taman dyalo? Matilan: "chhal jeans?"',
     },
     'price': {
-        'en': '{name}: {price} DH.{sizes}\nTo order send: "I want to buy {name}"',
-        'ar': '{name}: {price} درهم.{sizes}\nباش تطلب صيفط: "بغيت نشري {name}"',
-        'fr': '{name} : {price} DH.{sizes}\nPour commander envoyez : "je veux commander {name}"',
-        'dz': '{name}: {price} DH.{sizes}\nBach tcommandi seft: "bghit nchri {name}"',
+        'en': '{label}: {price} DH.{sizes}\nTo order send: "I want to buy {name}"',
+        'ar': '{label}: {price} درهم.{sizes}\nباش تطلب صيفط: "بغيت نشري {name}"',
+        'fr': '{label} : {price} DH.{sizes}\nPour commander envoyez : "je veux commander {name}"',
+        'dz': '{label}: {price} DH.{sizes}\nBach tcommandi seft: "bghit nchri {name}"',
     },
     'delivery': {
         'en': 'We deliver everywhere in Morocco:\n{fees}\nDelay: {delay}. Cash on delivery (COD).',

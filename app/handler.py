@@ -1,6 +1,6 @@
 import json, os, re, time
 from collections import defaultdict, deque
-from app.router import detect_intent, detect_lang, find_product, find_size, looks_like_question, REPLIES
+from app.router import detect_intent, detect_lang, find_product, find_size, looks_like_question, product_label, REPLIES
 
 # "this one" / "hadak": a pointing word re-using the product just discussed.
 ANAPHORA_RE = re.compile(r'\b(hada|hadi|hadak|hado|hadhom|hadchi|this|celui|cela)\b')
@@ -249,7 +249,8 @@ class Bot:
             else:
                 sizes = (' Tailles: ' + ' / '.join(prod['sizes'])) if prod['sizes'] else ''
             self.last_reaction = '\U0001f440'
-            return self.reply_for('price', lang, name=prod['name'], price=prod['price'], sizes=sizes)
+            return self.reply_for('price', lang, name=prod['name'], label=product_label(prod),
+                                  price=prod['price'], sizes=sizes)
         if intent == 'greeting':
             self.last_reaction = '\U0001f44b'  # wave on greeting
             return self.reply_for('greeting', lang, shop=self.shop['shop']['name'])

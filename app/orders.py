@@ -1,5 +1,5 @@
 import re
-from app.router import detect_intent, AR_RE, looks_like_question
+from app.router import detect_intent, AR_RE, looks_like_question, product_brand, product_label
 
 CITY_ALIASES = {
     'meknes': 'Meknes', 'meknès': 'Meknes', 'مكناس': 'Meknes',
@@ -121,6 +121,8 @@ class OrderFlow:
         self.shop = shop
         self.next_id = next_id
         self.data = {'product': product['name'], 'product_id': product['id']}
+        if product_brand(product):
+            self.data['brand'] = product_brand(product)
         self._summary = None
         # Size the customer already named in the order message is kept:
         # no point asking again.
@@ -140,7 +142,7 @@ class OrderFlow:
         return self.STEPS[self.step_idx]
 
     def draft_summary(self):
-        parts = [self.product['name']]
+        parts = [product_label(self.product)]
         if self.data.get('size'):
             parts.append('taille ' + self.data['size'])
         if self.data.get('qty'):
@@ -224,7 +226,7 @@ class OrderFlow:
             self.data['delivery_fee'] = self.fee_for(city)
             self.data['total'] = self.data['qty'] * self.product['price'] + self.data['delivery_fee']
             self.step_idx = 5
-            self._summary = self.t('summary', qty=self.data['qty'], product=self.product['name'],
+            self._summary = self.t('summary', qty=self.data['qty'], product=product_label(self.product),
                           size=self.data.get('size', '-'), name=self.data['name'],
                           phone=self.data['phone'], city=city,
                           total=self.data['total'], fee=self.data['delivery_fee'])

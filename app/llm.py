@@ -71,13 +71,25 @@ def _history_text(history):
     lines = ['%s: %s' % (role, txt[:200]) for role, txt in history[-6:]]
     return 'Recent conversation:' + chr(10) + chr(10).join(lines) + chr(10)
 
+def catalog_for_prompt(products):
+    """One line per product for the LLM. The brand is included only when the
+    catalogue has one; products without it say nothing, so the model falls
+    back to the 'never make it up' rule instead of guessing."""
+    from app.router import product_brand
+    lines = []
+    for p in products:
+        brand = product_brand(p)
+        lines.append('- {name}{brand}: {price} DH (sizes: {sizes})'.format(
+            name=p['name'], brand=(', brand: ' + brand) if brand else '',
+            price=p['price'], sizes=', '.join(p['sizes']) or 'one size'))
+    return '\n'.join(lines)
+
+
 def answer(text, shop, history=None):
     """Generative sales reply grounded in the catalog. Returns text or None to use
     the fixed fallback. Raises RuntimeError when not configured."""
     provider = os.environ.get('LLM_PROVIDER', 'gemini')
-    catalog = '\n'.join('- {name}: {price} DH (sizes: {sizes})'.format(
-        name=p['name'], price=p['price'], sizes=', '.join(p['sizes']) or 'one size')
-        for p in shop['products'])
+    catalog = catalog_for_prompt(shop['products'])
     d = shop['delivery']
     delivery = ', '.join('{0}: {1} DH'.format(k, v) for k, v in d.items() if k != 'delay')
     delivery += '. Delay: ' + d['delay']

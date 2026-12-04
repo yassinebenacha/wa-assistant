@@ -20,6 +20,7 @@
     {
       "id": "tshirt",
       "name": "T-shirt basique",
+      "brand": "",
       "price": 79,
       "sizes": [
         "S",
@@ -38,6 +39,7 @@
     {
       "id": "pull",
       "name": "Pull en laine",
+      "brand": "",
       "price": 149,
       "sizes": [
         "S",
@@ -55,6 +57,7 @@
     {
       "id": "jeans",
       "name": "Jean slim",
+      "brand": "",
       "price": 199,
       "sizes": [
         "28",
@@ -73,6 +76,7 @@
     {
       "id": "robe",
       "name": "Robe d'ete",
+      "brand": "",
       "price": 249,
       "sizes": [
         "S",
@@ -90,6 +94,7 @@
     {
       "id": "baskets",
       "name": "Baskets blanches",
+      "brand": "",
       "price": 299,
       "sizes": [
         "38",
@@ -110,6 +115,7 @@
     {
       "id": "hijab",
       "name": "Hijab en soie",
+      "brand": "",
       "price": 89,
       "sizes": [],
       "keywords": [
@@ -123,6 +129,7 @@
     {
       "id": "casquette",
       "name": "Casquette",
+      "brand": "",
       "price": 69,
       "sizes": [],
       "keywords": [
@@ -135,6 +142,7 @@
     {
       "id": "veste",
       "name": "Veste en jean",
+      "brand": "",
       "price": 349,
       "sizes": [
         "S",
