@@ -20,7 +20,7 @@ PROMPTS = {
         'dz': 'Ma l9ina 7ta commande b had les infos. Chek smiya w nmero, wla seft "bnadem".',
     },
     'found': {
-        'en': 'Order #{order_id} ({product}) - status: {status}.',
+        'en': 'Your orders:\n{lines}',
         'ar': 'هادو الطلبيات ديالك:\n{lines}',
         'fr': 'Vos commandes :\n{lines}',
         'dz': 'Hadou les commandes dyalek:\n{lines}',
