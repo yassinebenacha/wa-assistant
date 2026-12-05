@@ -29,3 +29,5 @@ the bot politely asks the customer to type instead (Darija/Arabic/French).
 
 ## Config
 See .env.example. Secrets go in environment variables, never in git.
+
+<!-- deploy check 2026-12-05: repo private, Render pull OK -->
