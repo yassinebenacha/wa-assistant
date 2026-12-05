@@ -2,7 +2,7 @@
 wrong customer when an order number is missing or duplicated."""
 import json
 import pytest
-from app.handler import Bot
+from app.handler import Bot, DEMO_DATA_PATH, load_shop
 from app.store import DuplicateOrderError, LocalJSONStore, StoreError
 
 OWNER = '212696545641'
@@ -20,12 +20,12 @@ def place_casquette(bot, wa, name='Karim Test', phone='0612345678', city='casa')
 def test_order_numbers_survive_restart(tmp_path):
     store_path = str(tmp_path / 'orders.json')
 
-    bot1 = Bot(store=LocalJSONStore(store_path), owner_phone=OWNER)
+    bot1 = Bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(store_path), owner_phone=OWNER)
     r1 = place_casquette(bot1, '212600000001', name='Karim One', phone='0611111111')
     assert '#1' in r1
 
     # Simulated restart: fresh Bot and fresh LocalJSONStore reading the same file
-    bot2 = Bot(store=LocalJSONStore(store_path), owner_phone=OWNER)
+    bot2 = Bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(store_path), owner_phone=OWNER)
     r2 = place_casquette(bot2, '212600000002', name='Karim Two', phone='0622222222')
     assert '#2' in r2
 
@@ -38,7 +38,7 @@ def test_order_numbers_survive_restart(tmp_path):
 
 def test_concurrent_orders_get_distinct_ids(tmp_path):
     store_path = str(tmp_path / 'orders.json')
-    bot = Bot(store=LocalJSONStore(store_path), owner_phone=OWNER)
+    bot = Bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(store_path), owner_phone=OWNER)
 
     # Both customers start before either confirms
     for wa, name, phone in (('c1', 'Ali One', '0611111111'), ('c2', 'Ali Two', '0622222222')):
@@ -57,7 +57,7 @@ def test_concurrent_orders_get_distinct_ids(tmp_path):
 def test_legacy_store_without_last_order_id_continues_from_max(tmp_path):
     p = tmp_path / 'orders.json'
     p.write_text(json.dumps({'orders': [{'order_id': 7, 'product': 'Casquette', 'phone': '0612345678', 'status': 'NEW'}]}), encoding='utf-8')
-    bot = Bot(store=LocalJSONStore(str(p)), owner_phone=OWNER)
+    bot = Bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(str(p)), owner_phone=OWNER)
     r = place_casquette(bot, '212600000003')
     assert '#8' in r
 
@@ -76,7 +76,7 @@ def test_empty_or_corrupt_store_never_falls_back_to_1(tmp_path, content):
     store = LocalJSONStore(str(p))
     with pytest.raises(StoreError):
         store.next_order_id()
-    bot = Bot(store=store, owner_phone=OWNER)
+    bot = Bot(shop=load_shop(DEMO_DATA_PATH), store=store, owner_phone=OWNER)
     bot.handle('c1', 'bghit nchri casquette')
     bot.handle('c1', '1')
     bot.handle('c1', 'Karim Test')
@@ -98,7 +98,7 @@ def test_unreadable_store_never_falls_back_to_1(tmp_path):
 
 
 def test_owner_status_missing_order_never_messages_customer(tmp_path):
-    bot = Bot(store=LocalJSONStore(str(tmp_path / 'orders.json')), owner_phone=OWNER)
+    bot = Bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(str(tmp_path / 'orders.json')), owner_phone=OWNER)
     place_casquette(bot, 'c1', phone='0611111111')
     bot.outbox.messages.clear()
 
@@ -117,7 +117,7 @@ def test_owner_status_duplicate_order_id_errors_and_never_messages_customer(tmp_
     with pytest.raises(DuplicateOrderError):
         store.update_status(1, 'SHIPPED')
 
-    bot = Bot(store=store, owner_phone=OWNER)
+    bot = Bot(shop=load_shop(DEMO_DATA_PATH), store=store, owner_phone=OWNER)
     reply = bot.handle(OWNER, 'status #1 SHIPPED')
     assert 'Erreur' in reply and '2' in reply and '#1' in reply
     assert bot.outbox.messages == []                  # neither customer messaged

@@ -1,6 +1,30 @@
 import re
 
+DEFAULT_CURRENCY = 'USD'
 AR_RE = re.compile(r'[\u0600-\u06FF]')
+
+
+def shop_currency(shop):
+    """Return normalized ISO currency code for a shop (USD by default)."""
+    if not isinstance(shop, dict):
+        return DEFAULT_CURRENCY
+    cur = (shop.get('shop', {}).get('currency') or DEFAULT_CURRENCY).strip().upper()
+    return cur or DEFAULT_CURRENCY
+
+
+def format_money(amount, currency=DEFAULT_CURRENCY, lang='en'):
+    """Format a numeric monetary amount consistently according to currency.
+    Returns 'TBD' when amount is None (unconfigured fee, never treated as free)."""
+    if amount is None:
+        return 'TBD'
+    val = round(float(amount), 2)
+    cur = (currency or DEFAULT_CURRENCY).strip().upper()
+    if cur == 'USD':
+        return '${:.2f}'.format(val)
+    if cur in ('MAD', 'DH'):
+        num = str(int(round(val))) if val.is_integer() else '{:.2f}'.format(val)
+        return ('{} درهم' if lang == 'ar' else '{} DH').format(num)
+    return '{:.2f} {}'.format(val, cur)
 
 FR_HINTS = set("""
 bonjour salut prix combien commander livraison merci vous avec pour des les est
@@ -121,12 +145,38 @@ def looks_like_question(text):
 SIZE_RE = re.compile(r'\b(XXXL|XXL|XL|XS|S|M|L)\b', re.I)
 
 def find_size(text, sizes):
-    """A size word from the message, validated against the product's sizes."""
-    m = SIZE_RE.search(text)
+    """A size from the message, validated against the product's sizes
+    (supports letter sizes, numeric sizes like '32', and 'US 9')."""
+    if not sizes:
+        return None
+    t = text.strip()
+    tl = t.lower()
+    # Direct exact/substring match against declared sizes (longest first)
+    for s in sorted(sizes, key=len, reverse=True):
+        if re.search(r'(?<!\w)' + re.escape(s.lower()) + r'(?!\w)', tl):
+            return s
+    # Match bare number '9' against 'US 9' when unambiguous
+    m_num = re.search(r'\b(\d{1,2}(?:\.\d)?)\b', tl)
+    if m_num:
+        num = m_num.group(1)
+        for s in sizes:
+            if s.upper() == 'US ' + num or s.upper() == num:
+                return s
+    m = SIZE_RE.search(t)
     if not m:
         return None
     s = m.group(1).upper()
     return s if s in sizes else None
+
+def find_variant(text, variants):
+    """A variant/color from the message, validated against the product's variants."""
+    if not variants:
+        return None
+    tl = text.lower()
+    for v in sorted(variants, key=len, reverse=True):
+        if re.search(r'(?<!\w)' + re.escape(v.lower()) + r'(?!\w)', tl):
+            return v
+    return None
 
 def product_brand(prod):
     """The product's brand, whitespace-normalised, or '' when the catalogue
@@ -135,17 +185,31 @@ def product_brand(prod):
 
 def product_label(prod):
     """Display name for customer replies: 'Casquette (Brand)' when the
-    catalogue has a brand, the plain name otherwise."""
+    catalogue has a brand not already in the product name, plain name otherwise."""
     brand = product_brand(prod)
-    return '%s (%s)' % (prod['name'], brand) if brand else prod['name']
+    name = prod['name']
+    if brand and brand.lower() not in name.lower():
+        return '%s (%s)' % (name, brand)
+    return name
 
 def find_product(text, products):
+    """Find the best-matching product across keywords, model, id, and name
+    (preferring the longest matching term)."""
     t = text.lower()
+    best = None
+    best_len = 0
     for prod in products:
-        for kw in prod['keywords']:
-            if kw.lower() in t:
-                return prod
-    return None
+        terms = list(prod.get('keywords') or [])
+        for field in ('model', 'id', 'name'):
+            val = (prod.get(field) or '').strip()
+            if val:
+                terms.append(val)
+        for kw in terms:
+            kl = kw.lower().strip()
+            if kl and kl in t and len(kl) > best_len:
+                best = prod
+                best_len = len(kl)
+    return best
 
 REPLIES = {
     'greeting': {
@@ -167,16 +231,16 @@ REPLIES = {
         'dz': 'Chkoun produit li bghiti t3ref taman dyalo? Matilan: "chhal jeans?"',
     },
     'price': {
-        'en': '{label}: {price} DH.{sizes}\nTo order send: "I want to buy {name}"',
-        'ar': '{label}: {price} درهم.{sizes}\nباش تطلب صيفط: "بغيت نشري {name}"',
-        'fr': '{label} : {price} DH.{sizes}\nPour commander envoyez : "je veux commander {name}"',
-        'dz': '{label}: {price} DH.{sizes}\nBach tcommandi seft: "bghit nchri {name}"',
+        'en': '{label}: {price_fmt}.{variants}{sizes}\nTo order send: "I want to buy {name}"',
+        'ar': '{label}: {price_fmt}.{variants}{sizes}\nباش تطلب صيفط: "بغيت نشري {name}"',
+        'fr': '{label} : {price_fmt}.{variants}{sizes}\nPour commander envoyez : "je veux commander {name}"',
+        'dz': '{label}: {price_fmt}.{variants}{sizes}\nBach tcommandi seft: "bghit nchri {name}"',
     },
     'delivery': {
-        'en': 'We deliver everywhere in Morocco:\n{fees}\nDelay: {delay}. Cash on delivery (COD).',
-        'ar': 'التوصيل كاين لجميع المدن:\n{fees}\nالمدة: {delay}. الأداء عند الاستلام (COD).',
-        'fr': 'Livraison partout au Maroc :\n{fees}\nDelai : {delay}. Paiement a la livraison (COD).',
-        'dz': 'Livraison kayna l ga3 les villes:\n{fees}\nModa: {delay}. Khalas m3a livraison (COD).',
+        'en': 'Delivery options:\n{fees}\nDelay: {delay}.{payment}',
+        'ar': 'خيارات التوصيل:\n{fees}\nالمدة: {delay}.{payment}',
+        'fr': 'Options de livraison :\n{fees}\nDelai : {delay}.{payment}',
+        'dz': 'Livraison li kayna:\n{fees}\nModa: {delay}.{payment}',
     },
     'order_none': {
         'en': 'What would you like to order? Send the product name.',

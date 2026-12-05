@@ -1,5 +1,15 @@
 import re
-from app.router import detect_intent, AR_RE, looks_like_question, product_brand, product_label
+from app.router import (
+    AR_RE,
+    detect_intent,
+    find_size,
+    find_variant,
+    format_money,
+    looks_like_question,
+    product_brand,
+    product_label,
+    shop_currency,
+)
 
 CITY_ALIASES = {
     'meknes': 'Meknes', 'meknès': 'Meknes', 'مكناس': 'Meknes',
@@ -32,6 +42,18 @@ CITY_ALIASES = {
 }
 
 PROMPTS = {
+    'variant': {
+        'en': 'Which variant/color would you like? ({variants})',
+        'ar': 'شنو اللون ولا النوع اللي بغيتي؟ ({variants})',
+        'fr': 'Quelle variante / couleur souhaitez-vous ? ({variants})',
+        'dz': 'Chno loun wla variante li bghiti? ({variants})',
+    },
+    'bad_variant': {
+        'en': 'That variant is not available. Choose: {variants}',
+        'ar': 'هاد النوع ما كاينش. المتوفر: {variants}',
+        'fr': 'Cette variante n\'est pas disponible. Choix : {variants}',
+        'dz': 'Had variante ma kaynach. Li kaynin: {variants}',
+    },
     'size': {
         'en': 'Which size? ({sizes})',
         'ar': 'شحال المقاس؟ ({sizes})',
@@ -63,10 +85,16 @@ PROMPTS = {
         'dz': 'Fin livraison? (mdina)',
     },
     'summary': {
-        'en': 'Your order:\n- {qty} x {product} ({size})\n- Name: {name}\n- Phone: {phone}\n- City: {city}\n- Total: {total} DH (delivery {fee} DH included)\n- Cash on delivery\nDo you confirm? (yes / cancel)',
-        'ar': 'الطلبية ديالك:\n- {qty} x {product} ({size})\n- السمية: {name}\n- التيليفون: {phone}\n- المدينة: {city}\n- المجموع: {total} درهم (منها التوصيل {fee} درهم)\n- الأداء عند الاستلام\nواش تأكد؟ (نعم / إلغاء)',
-        'fr': 'Votre commande :\n- {qty} x {product} ({size})\n- Nom : {name}\n- Tel : {phone}\n- Ville : {city}\n- Total : {total} DH (livraison {fee} DH incluse)\n- Paiement a la livraison\nVous confirmez ? (oui / annuler)',
-        'dz': 'Commande dyalek:\n- {qty} x {product} ({size})\n- Smiya: {name}\n- Nmero: {phone}\n- Mdina: {city}\n- Total: {total} DH (fih livraison {fee} DH)\n- Khalas m3a livraison (COD)\nWach confirmi? (oui / annuler)',
+        'en': 'Your order:\n- {qty} x {product} ({size})\n- Name: {name}\n- Phone: {phone}\n- City/Zone: {city}\n- Total: {total_fmt} (delivery {fee_fmt} included){payment_line}\nDo you confirm? (yes / cancel)',
+        'ar': 'الطلبية ديالك:\n- {qty} x {product} ({size})\n- السمية: {name}\n- التيليفون: {phone}\n- المدينة: {city}\n- المجموع: {total_fmt} (منها التوصيل {fee_fmt}){payment_line}\nواش تأكد؟ (نعم / إلغاء)',
+        'fr': 'Votre commande :\n- {qty} x {product} ({size})\n- Nom : {name}\n- Tel : {phone}\n- Ville / Zone : {city}\n- Total : {total_fmt} (livraison {fee_fmt} incluse){payment_line}\nVous confirmez ? (oui / annuler)',
+        'dz': 'Commande dyalek:\n- {qty} x {product} ({size})\n- Smiya: {name}\n- Nmero: {phone}\n- Mdina / Zone: {city}\n- Total: {total_fmt} (fih livraison {fee_fmt}){payment_line}\nWach confirmi? (oui / annuler)',
+    },
+    'summary_tbd': {
+        'en': 'Your order:\n- {qty} x {product} ({size})\n- Name: {name}\n- Phone: {phone}\n- City/Zone: {city}\n- Items subtotal: {total_fmt} (+ shipping fee to be confirmed){payment_line}\nDo you confirm? (yes / cancel)',
+        'ar': 'الطلبية ديالك:\n- {qty} x {product} ({size})\n- السمية: {name}\n- التيليفون: {phone}\n- المدينة: {city}\n- مجموع المنتجات: {total_fmt} (+ مصاريف التوصيل سيتم تأكيدها){payment_line}\nواش تأكد؟ (نعم / إلغاء)',
+        'fr': 'Votre commande :\n- {qty} x {product} ({size})\n- Nom : {name}\n- Tel : {phone}\n- Ville / Zone : {city}\n- Sous-total articles : {total_fmt} (+ frais de livraison a confirmer){payment_line}\nVous confirmez ? (oui / annuler)',
+        'dz': 'Commande dyalek:\n- {qty} x {product} ({size})\n- Smiya: {name}\n- Nmero: {phone}\n- Mdina / Zone: {city}\n- Total produits: {total_fmt} (+ frais livraison ghadi ytconfirmaw){payment_line}\nWach confirmi? (oui / annuler)',
     },
     'done': {
         'en': 'Order received! Order number: #{order_id}. We will contact you soon to confirm. Thank you!',
@@ -113,37 +141,77 @@ PROMPTS = {
 }
 
 class OrderFlow:
-    STEPS = ['size', 'qty', 'name', 'phone', 'city', 'confirm']
+    STEPS = ['variant', 'size', 'qty', 'name', 'phone', 'city', 'confirm']
 
-    def __init__(self, product, lang, shop, next_id=None, size=None):
+    def __init__(self, product, lang, shop, next_id=None, size=None, variant=None):
         self.product = product
         self.lang = lang
         self.shop = shop
         self.next_id = next_id
-        self.data = {'product': product['name'], 'product_id': product['id'], 'lang': lang}
+        self.data = {
+            'product': product['name'],
+            'product_id': product['id'],
+            'lang': lang,
+            'currency': shop_currency(shop),
+        }
         if product_brand(product):
             self.data['brand'] = product_brand(product)
         self._summary = None
-        # Size the customer already named in the order message is kept:
-        # no point asking again.
+        variants = product.get('variants') or []
+        if variant:
+            self.data['variant'] = variant
+        elif len(variants) == 1:
+            self.data['variant'] = variants[0]
         if size:
             self.data['size'] = size
+        elif not product.get('sizes'):
+            self.data['size'] = '-'
+
+        if len(variants) > 1 and not self.data.get('variant'):
+            self.step_idx = 0
+        elif product.get('sizes') and not self.data.get('size'):
             self.step_idx = 1
         else:
-            self.step_idx = 0 if product['sizes'] else 1
+            self.step_idx = 2
 
     def t(self, key, **kw):
         return PROMPTS[key][self.lang].format(**kw)
 
+    def _next_step_after_variant(self):
+        if self.product.get('sizes') and not self.data.get('size'):
+            self.step_idx = 1
+            return self.t('size', sizes=' / '.join(self.product['sizes']))
+        self.data.setdefault('size', '-')
+        self.step_idx = 2
+        return self.t('qty')
+
     def fee_for(self, city):
-        return self.shop['delivery'].get(city, self.shop['delivery']['autre'])
+        """Look up numeric delivery fee for city/zone, falling back to 'other'/'autre'.
+        Returns None when the fee is unconfigured/blank (never treated as free)."""
+        delivery = self.shop.get('delivery') or {}
+        if city in delivery and city != 'delay':
+            return delivery[city]
+        cl = city.lower()
+        for k, v in delivery.items():
+            if k != 'delay' and k.lower() == cl:
+                return v
+        for fallback_key in ('other', 'autre'):
+            if fallback_key in delivery:
+                return delivery[fallback_key]
+        return None
 
     def current_step(self):
         return self.STEPS[self.step_idx]
 
+    def _display_product(self):
+        label = product_label(self.product)
+        if self.data.get('variant'):
+            return '%s - %s' % (label, self.data['variant'])
+        return label
+
     def draft_summary(self):
-        parts = [product_label(self.product)]
-        if self.data.get('size'):
+        parts = [self._display_product()]
+        if self.data.get('size') and self.data['size'] != '-':
             parts.append('taille ' + self.data['size'])
         if self.data.get('qty'):
             parts.append('x%d' % self.data['qty'])
@@ -153,6 +221,8 @@ class OrderFlow:
         """The question for the step the flow is waiting on - re-sent after a
         mid-order question has been answered."""
         cur = self.current_step()
+        if cur == 'variant':
+            return self.t('variant', variants=' / '.join(self.product.get('variants') or []))
         if cur == 'size':
             return self.t('size', sizes=' / '.join(self.product['sizes']))
         if cur == 'qty':
@@ -190,23 +260,27 @@ class OrderFlow:
             return None
         lang = payload.get('lang', 'dz')
         flow = cls(prod, lang, shop)
-        step_idx = payload.get('step_idx')
-        if isinstance(step_idx, int) and 0 <= step_idx < len(cls.STEPS):
-            flow.step_idx = step_idx
-        elif state.get('step') in cls.STEPS:
-            flow.step_idx = cls.STEPS.index(state['step'])
+        step_name = state.get('step')
+        if step_name in cls.STEPS:
+            flow.step_idx = cls.STEPS.index(step_name)
+        else:
+            step_idx = payload.get('step_idx')
+            if isinstance(step_idx, int) and 0 <= step_idx < len(cls.STEPS):
+                flow.step_idx = step_idx
         if isinstance(payload.get('data'), dict):
             flow.data = dict(payload['data'])
             flow.data.setdefault('lang', lang)
+            flow.data.setdefault('currency', shop_currency(shop))
         flow._summary = payload.get('summary')
         return flow
 
     def start(self):
-        if self.data.get('size'):
-            return self.t('qty')
-        if self.product['sizes']:
+        cur = self.current_step()
+        if cur == 'variant':
+            return self.t('variant', variants=' / '.join(self.product.get('variants') or []))
+        if cur == 'size':
             return self.t('size', sizes=' / '.join(self.product['sizes']))
-        self.data['size'] = '-'
+        self.data.setdefault('size', '-')
         return self.t('qty')
 
     def handle(self, text):
@@ -218,18 +292,38 @@ class OrderFlow:
             return self.t('cancelled'), 'cancelled'
         cur = self.STEPS[self.step_idx]
 
+        if cur == 'variant':
+            variants = self.product.get('variants') or []
+            matched = find_variant(t, variants)
+            if not matched:
+                # Allow exact case-insensitive match too
+                for v in variants:
+                    if v.lower() == t.lower():
+                        matched = v
+                        break
+            if not matched:
+                return self.t('bad_variant', variants=' / '.join(variants)), False
+            self.data['variant'] = matched
+            return self._next_step_after_variant(), False
+
         if cur == 'size':
-            size = t.upper()
-            if size not in self.product['sizes']:
-                return self.t('bad_size', sizes=' / '.join(self.product['sizes'])), False
+            sizes = self.product.get('sizes') or []
+            size = find_size(t, sizes)
+            if not size:
+                for s in sizes:
+                    if s.upper() == t.upper():
+                        size = s
+                        break
+            if not size:
+                return self.t('bad_size', sizes=' / '.join(sizes)), False
             self.data['size'] = size
-            self.step_idx = 1
+            self.step_idx = 2
             return self.t('qty'), False
 
         if cur == 'qty':
             digits = ''.join(ch for ch in t if ch.isdigit())
             self.data['qty'] = int(digits) if digits and int(digits) > 0 else 1
-            self.step_idx = 2
+            self.step_idx = 3
             return self.t('name'), False
 
         if cur == 'name':
@@ -239,7 +333,7 @@ class OrderFlow:
                     or not re.search(r'[aeiouyàâäéèêëîïôöùûü]', t, re.I)):
                 return self.t('bad_name'), False
             self.data['name'] = t
-            self.step_idx = 3
+            self.step_idx = 4
             return self.t('phone'), False
 
         if cur == 'phone':
@@ -247,26 +341,64 @@ class OrderFlow:
             if len(digits) < 9:
                 return self.t('bad_phone'), False
             self.data['phone'] = digits
-            self.step_idx = 4
+            self.step_idx = 5
             return self.t('city'), False
 
         if cur == 'city':
-            city = CITY_ALIASES.get(t.lower())
+            # 1. Configured shipping zone / city name in shop delivery table
+            delivery = self.shop.get('delivery') or {}
+            city = None
+            for k in delivery:
+                if k != 'delay' and k.lower() == t.lower():
+                    city = k
+                    break
+            # 2. Known Moroccan city aliases
             if not city:
-                # Unknown cities are allowed (fee 'autre') only when the word is
-                # plausible: letters, and at least one vowel ("bbfjf" is not a city).
+                city = CITY_ALIASES.get(t.lower())
+            # 3. Plausible city / country name (letters + at least one vowel)
+            if not city:
                 if re.fullmatch(r"[A-Za-zÀ-ÿ' \-]{2,25}", t) and re.search(r'[aeiouyàâäéèêëîïôöùûü]', t, re.I):
                     city = t.title()
                 else:
                     return self.t('bad_city'), False
             self.data['city'] = city
-            self.data['delivery_fee'] = self.fee_for(city)
-            self.data['total'] = self.data['qty'] * self.product['price'] + self.data['delivery_fee']
-            self.step_idx = 5
-            self._summary = self.t('summary', qty=self.data['qty'], product=product_label(self.product),
-                          size=self.data.get('size', '-'), name=self.data['name'],
-                          phone=self.data['phone'], city=city,
-                          total=self.data['total'], fee=self.data['delivery_fee'])
+            cur_code = shop_currency(self.shop)
+            self.data['currency'] = cur_code
+            fee = self.fee_for(city)
+            subtotal = round(self.data['qty'] * float(self.product['price']), 2)
+            payment_info = (self.shop.get('shop', {}).get('payment') or '').strip()
+            payment_line = ('\n- ' + payment_info) if payment_info else ''
+            self.step_idx = 6
+            if fee is None:
+                self.data['delivery_fee'] = None
+                self.data['total'] = subtotal
+                self._summary = self.t(
+                    'summary_tbd',
+                    qty=self.data['qty'],
+                    product=self._display_product(),
+                    size=self.data.get('size', '-'),
+                    name=self.data['name'],
+                    phone=self.data['phone'],
+                    city=city,
+                    total_fmt=format_money(self.data['total'], cur_code, self.lang),
+                    payment_line=payment_line,
+                )
+            else:
+                fee_val = round(float(fee), 2)
+                self.data['delivery_fee'] = fee_val
+                self.data['total'] = round(subtotal + fee_val, 2)
+                self._summary = self.t(
+                    'summary',
+                    qty=self.data['qty'],
+                    product=self._display_product(),
+                    size=self.data.get('size', '-'),
+                    name=self.data['name'],
+                    phone=self.data['phone'],
+                    city=city,
+                    total_fmt=format_money(self.data['total'], cur_code, self.lang),
+                    fee_fmt=format_money(fee_val, cur_code, self.lang),
+                    payment_line=payment_line,
+                )
             return self._summary, False
 
         if cur == 'confirm':

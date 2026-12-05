@@ -1,4 +1,5 @@
 from app.notify import STATUS_LABELS
+from app.router import DEFAULT_CURRENCY, format_money
 
 PROMPTS = {
     'ask_name': {
@@ -68,7 +69,11 @@ class TrackFlow:
         lines = []
         for o in orders[-5:]:
             label = STATUS_LABELS.get(o['status'], {}).get(self.lang, o['status'])
-            lines.append('- #{order_id}: {qty} x {product} - {total} DH - {label}'.format(
+            total_val = o.get('total')
+            total_fmt = format_money(total_val, o.get('currency') or DEFAULT_CURRENCY, self.lang) if total_val is not None else '?'
+            if o.get('delivery_fee') is None and total_val is not None:
+                total_fmt += ' (+ shipping TBD)'
+            lines.append('- #{order_id}: {qty} x {product} - {total_fmt} - {label}'.format(
                 order_id=o['order_id'], qty=o.get('qty', 1), product=o['product'],
-                total=o.get('total', '?'), label=label))
+                total_fmt=total_fmt, label=label))
         return PROMPTS['found'][self.lang].format(lines='\n'.join(lines)), 'done'

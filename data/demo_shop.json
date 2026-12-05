@@ -1,6 +1,7 @@
 {
   "shop": {
     "name": "Bot Shop",
+    "currency": "MAD",
     "hours": "9h-20h, lun-sam",
     "whatsapp": "+212642873685",
     "payment": "Cash a la livraison (COD)",

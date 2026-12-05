@@ -1,7 +1,7 @@
 """Order tracking replies work in every supported language without crashes
 or unresolved template placeholders."""
 import pytest
-from app.handler import Bot
+from app.handler import Bot, DEMO_DATA_PATH, load_shop
 from app.store import LocalJSONStore
 
 TRACK_CASES = [
@@ -13,7 +13,7 @@ TRACK_CASES = [
 
 
 def make_bot_with_order(tmp_path):
-    bot = Bot(store=LocalJSONStore(str(tmp_path / 'orders.json')))
+    bot = Bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(str(tmp_path / 'orders.json')))
     bot.handle('buyer1', 'bghit nchri casquette')
     bot.handle('buyer1', '1')
     bot.handle('buyer1', 'Karim Test')

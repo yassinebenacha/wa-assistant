@@ -93,8 +93,8 @@ class FakeSpreadsheet:
     def __init__(self, include_sessions=True):
         self.tabs = {
             'Shop': FakeWorksheet('Shop', [
-                ['name', 'whatsapp', 'hours', 'payment', 'returns', 'delay'],
-                ['Bot Shop', '+212642873685', '9h-20h', 'COD', 'Echange 7j', '24-72h'],
+                ['name', 'whatsapp', 'hours', 'payment', 'returns', 'delay', 'currency'],
+                ['Bot Shop', '+212642873685', '9h-20h', 'COD', 'Echange 7j', '24-72h', 'MAD'],
             ]),
             'Products': FakeWorksheet('Products', [
                 ['id', 'name', 'brand', 'price', 'sizes', 'keywords', 'active'],

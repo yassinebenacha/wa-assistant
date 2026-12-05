@@ -5,8 +5,9 @@ import json, logging, os, threading, time
 from datetime import datetime, date, timezone
 
 ORDER_COLS = [
-    'order_id', 'created_at', 'product_id', 'product', 'brand', 'qty', 'size',
-    'name', 'phone', 'city', 'delivery_fee', 'total', 'status', 'lang', 'updated_at',
+    'order_id', 'created_at', 'product_id', 'product', 'brand', 'variant',
+    'qty', 'size', 'name', 'phone', 'city', 'delivery_fee', 'total',
+    'currency', 'status', 'lang', 'updated_at',
 ]
 SESSION_COLS = [
     'wa_id', 'updated_at', 'flow_type', 'step', 'data_json',
@@ -52,6 +53,26 @@ def _parse_int(val, default=None):
     try:
         return int(float(str(val).strip()))
     except (ValueError, TypeError):
+        return default
+
+
+def _parse_money(val, default=None):
+    """Parse a numeric money value (preserving cents) or return default when blank.
+    Handles '.' or ',' decimal separators (e.g. Google Sheets fr_FR locale)."""
+    if val is None or isinstance(val, bool):
+        return default
+    if isinstance(val, (int, float)):
+        return round(float(val), 2)
+    s = str(val).strip()
+    if not s:
+        return default
+    # Strip optional currency symbols/spaces; convert comma decimal if no dot
+    s = s.replace('$', '').replace('USD', '').replace('DH', '').replace('MAD', '').strip()
+    if ',' in s and '.' not in s:
+        s = s.replace(',', '.')
+    try:
+        return round(float(s), 2)
+    except ValueError:
         return default
 
 
@@ -251,6 +272,10 @@ class GSheetsStore:
             for h, v in zip(headers, shop_rows[1]):
                 if h:
                     shop_info[h] = str(v).strip()
+        if not shop_info.get('currency'):
+            shop_info['currency'] = 'USD'
+        else:
+            shop_info['currency'] = shop_info['currency'].upper()
 
         delivery = {}
         if len(deliv_rows) >= 2:
@@ -258,23 +283,21 @@ class GSheetsStore:
             c_idx = headers.index('city') if 'city' in headers else 0
             f_idx = headers.index('fee') if 'fee' in headers else 1
             for row in deliv_rows[1:]:
-                if len(row) <= max(c_idx, f_idx):
+                if len(row) <= c_idx:
                     continue
                 city = str(row[c_idx]).strip()
-                fee_raw = str(row[f_idx]).strip()
                 if not city:
                     continue
+                fee_raw = str(row[f_idx]).strip() if len(row) > f_idx else ''
                 if city.lower() == 'delay':
                     delivery['delay'] = fee_raw
                 else:
-                    fee = _parse_int(fee_raw)
-                    if fee is not None:
-                        delivery[city] = fee
+                    # Blank fee stays None (TBD), never treated as free (0) or invented
+                    delivery[city] = _parse_money(fee_raw) if fee_raw else None
         if 'delay' not in delivery:
-            delivery['delay'] = shop_info.pop('delay', '') or '24-72h'
+            delivery['delay'] = shop_info.pop('delay', '')
         else:
             shop_info.pop('delay', None)
-        delivery.setdefault('autre', 40)
 
         products = []
         if len(prod_rows) >= 2:
@@ -289,22 +312,37 @@ class GSheetsStore:
                 active = rec.get('active', 'yes').lower()
                 if active in ('no', 'false', '0', 'non'):
                     continue
-                price = _parse_int(rec.get('price'))
+                price = _parse_money(rec.get('price'))
                 if price is None:
                     continue
                 sizes_raw = rec.get('sizes', '')
                 sep = '/' if '/' in sizes_raw else ','
                 sizes = [s.strip() for s in sizes_raw.split(sep) if s.strip()] if sizes_raw else []
+                var_raw = rec.get('variants', '')
+                if '|' in var_raw:
+                    vsep = '|'
+                elif ';' in var_raw:
+                    vsep = ';'
+                else:
+                    vsep = ','
+                variants = [v.strip() for v in var_raw.split(vsep) if v.strip()] if var_raw else []
                 kw_raw = rec.get('keywords', '')
                 keywords = [k.strip() for k in kw_raw.split(',') if k.strip()] if kw_raw else [name.lower()]
-                products.append({
+                prod = {
                     'id': pid,
                     'name': name,
                     'brand': rec.get('brand', ''),
                     'price': price,
                     'sizes': sizes,
                     'keywords': keywords,
-                })
+                    'active': True,
+                }
+                if variants:
+                    prod['variants'] = variants
+                for opt in ('category', 'model', 'source_url', 'price_verified_at'):
+                    if rec.get(opt):
+                        prod[opt] = rec[opt]
+                products.append(prod)
 
         return {'shop': shop_info, 'delivery': delivery, 'products': products}
 
@@ -353,13 +391,27 @@ class GSheetsStore:
             if not any(str(c).strip() for c in row):
                 continue
             rec = {h: (row[i] if i < len(row) else '') for i, h in enumerate(headers) if h}
-            for int_col in ('order_id', 'qty', 'delivery_fee', 'total'):
+            for int_col in ('order_id', 'qty'):
                 if int_col in rec and str(rec[int_col]).strip() != '':
                     val = _parse_int(rec[int_col])
                     if val is not None:
                         rec[int_col] = val
-            if 'brand' in rec and not str(rec['brand']).strip():
-                rec.pop('brand', None)
+            for money_col in ('delivery_fee', 'total'):
+                if money_col in rec:
+                    raw_m = str(rec[money_col]).strip()
+                    if raw_m == '':
+                        rec[money_col] = None
+                    else:
+                        val = _parse_money(raw_m)
+                        if val is not None:
+                            rec[money_col] = val
+            for opt_col in ('brand', 'variant'):
+                if opt_col in rec and not str(rec[opt_col]).strip():
+                    rec.pop(opt_col, None)
+            if 'currency' in rec and str(rec['currency']).strip():
+                rec['currency'] = str(rec['currency']).strip().upper()
+            elif 'currency' in rec:
+                rec.pop('currency', None)
             parsed.append((idx, rec))
         return headers, parsed
 
@@ -379,7 +431,10 @@ class GSheetsStore:
             order['order_id'] = next_id
             order.setdefault('created_at', datetime.now().isoformat(timespec='seconds'))
             order.setdefault('updated_at', '')
-            row_vals = [order.get(col, '') for col in self._orders_headers]
+            row_vals = [
+                '' if order.get(col) is None else order.get(col, '')
+                for col in self._orders_headers
+            ]
             try:
                 ws.append_row(row_vals, value_input_option='RAW')
             except Exception as exc:

@@ -3,12 +3,12 @@ Reproduces the real WhatsApp conversation from Dec 3 where the bot lost the
 product between turns, answered in the wrong language and re-dumped the
 catalogue instead of advancing the order."""
 import pytest
-from app.handler import Bot
+from app.handler import Bot, DEMO_DATA_PATH, load_shop
 from app.store import LocalJSONStore
 
 
 def make_bot(tmp_path):
-    return Bot(store=LocalJSONStore(str(tmp_path / 'orders.json')))
+    return Bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(str(tmp_path / 'orders.json')))
 
 
 def test_bare_product_mention_gives_price_not_catalogue(tmp_path):

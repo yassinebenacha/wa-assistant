@@ -4,15 +4,15 @@ import os, sys, tempfile
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from app.handler import Bot
+from app.handler import Bot, DEMO_DATA_PATH, load_shop
 from app.store import LocalJSONStore
 from app.router import detect_intent, detect_lang
 
 _orig_bot = Bot
 
-def Bot():  # isolated temp store per test
+def Bot():  # isolated temp store + legacy MAD demo_shop.json fixture per test
     tmp = tempfile.mkdtemp()
-    return _orig_bot(store=LocalJSONStore(os.path.join(tmp, 'orders.json')))
+    return _orig_bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(os.path.join(tmp, 'orders.json')))
 
 CASES = [
     # (text, expected_intent, expected_lang)

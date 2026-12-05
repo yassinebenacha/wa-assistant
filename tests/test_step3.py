@@ -4,13 +4,13 @@ import os, sys, tempfile
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from app.handler import Bot
+from app.handler import Bot, DEMO_DATA_PATH, load_shop
 from app.store import LocalJSONStore
 
 def make_bot(owner='212611111111'):
     tmp = tempfile.mkdtemp()
     store = LocalJSONStore(os.path.join(tmp, 'orders.json'))
-    return Bot(store=store, owner_phone=owner)
+    return Bot(shop=load_shop(DEMO_DATA_PATH), store=store, owner_phone=owner)
 
 def place_order(bot, wa='c1', name='Yassine', phone='0612345678', city='Casablanca'):
     bot.handle(wa, 'bghit nchri had jeans')

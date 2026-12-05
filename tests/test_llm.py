@@ -57,20 +57,20 @@ def test_nvidia_no_key_raises(monkeypatch):
 
 def test_handler_llm_fallback_routes(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'nvidia')
-    from app.handler import Bot
+    from app.handler import Bot, DEMO_DATA_PATH, load_shop
     from app.store import LocalJSONStore
     import app.llm as L
     monkeypatch.setattr(L, 'classify', lambda text, products, history=None: ('price', 'jeans'))
-    bot = Bot(store=LocalJSONStore(str(tmp_path / 'o.json')))
+    bot = Bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(str(tmp_path / 'o.json')))
     reply = bot.handle('212999', 'wqedfg dzogih zrioui?')
     assert 'Jean slim' in reply
 
 
 def test_handler_llm_fallback_stays_fallback(tmp_path, monkeypatch):
-    from app.handler import Bot
+    from app.handler import Bot, DEMO_DATA_PATH, load_shop
     from app.store import LocalJSONStore
     import app.llm as L
     monkeypatch.setattr(L, 'classify', lambda text, products, history=None: None)
-    bot = Bot(store=LocalJSONStore(str(tmp_path / 'o.json')))
+    bot = Bot(shop=load_shop(DEMO_DATA_PATH), store=LocalJSONStore(str(tmp_path / 'o.json')))
     reply = bot.handle('212998', 'wqedfg dzogih zrioui?')
     assert 'fhemtch' in reply or 'compris' in reply

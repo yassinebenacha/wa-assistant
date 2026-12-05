@@ -1,6 +1,18 @@
 import json, os, re, time
 from collections import defaultdict, deque
-from app.router import detect_intent, detect_lang, find_product, find_size, looks_like_question, product_label, REPLIES
+from app.router import (
+    DEFAULT_CURRENCY,
+    REPLIES,
+    detect_intent,
+    detect_lang,
+    find_product,
+    find_size,
+    find_variant,
+    format_money,
+    looks_like_question,
+    product_label,
+    shop_currency,
+)
 
 # "this one" / "hadak": a pointing word re-using the product just discussed.
 ANAPHORA_RE = re.compile(r'\b(hada|hadi|hadak|hado|hadhom|hadchi|this|celui|cela)\b')
@@ -11,14 +23,16 @@ from app.owner import parse_owner_command
 from app.notify import Outbox, owner_notification, status_update
 from app.store import DuplicateOrderError, LocalJSONStore, store_from_env
 
-DATA_PATH = os.path.join(os.path.dirname(__file__), '..', 'data', 'demo_shop.json')
+DEMO_DATA_PATH = os.path.join(os.path.dirname(__file__), '..', 'data', 'demo_shop.json')
+DATA_PATH = os.path.join(os.path.dirname(__file__), '..', 'data', 'nexora_shop.json')
 DEFAULT_STORE = os.path.join(os.path.dirname(__file__), '..', 'data', 'orders.json')
 
 RATE_LIMIT = 20        # messages
 RATE_WINDOW = 600      # seconds
 
 def load_shop(path=None):
-    with open(path or DATA_PATH, encoding='utf-8') as f:
+    target = path or os.environ.get('SHOP_DATA_PATH') or DATA_PATH
+    with open(target, encoding='utf-8') as f:
         return json.load(f)
 
 class Bot:
@@ -68,23 +82,64 @@ class Bot:
     def reply_for(self, intent, lang, **kw):
         return REPLIES[intent][lang].format(**kw)
 
-    def catalog_text(self):
-        return '\n'.join('- {name}: {price} DH'.format(**p) for p in self.shop['products'])
+    def catalog_text(self, lang='en'):
+        cur = shop_currency(self.shop)
+        products = [p for p in self.shop['products'] if p.get('active', True)]
+        has_categories = any(p.get('category') for p in products)
+        if not has_categories:
+            return '\n'.join(
+                '- {label}: {price_fmt}'.format(
+                    label=product_label(p),
+                    price_fmt=format_money(p['price'], cur, lang),
+                ) for p in products
+            )
+        groups = {}
+        for p in products:
+            cat = p.get('category') or 'Other'
+            groups.setdefault(cat, []).append(p)
+        lines = []
+        for cat, items in groups.items():
+            lines.append('[%s]' % cat)
+            for p in items:
+                lines.append('- {label}: {price_fmt}'.format(
+                    label=product_label(p),
+                    price_fmt=format_money(p['price'], cur, lang),
+                ))
+        return '\n'.join(lines)
 
-    def fees_text(self):
-        d = self.shop['delivery']
-        parts = ['- {0}: {1} DH'.format(k, v) for k, v in d.items() if k not in ('delay', 'autre')]
-        parts.append('- autre ville: {0} DH'.format(d['autre']))
-        return '\n'.join(parts)
+    def fees_text(self, lang='en'):
+        cur = shop_currency(self.shop)
+        d = self.shop.get('delivery') or {}
+        tbd_label = {
+            'en': 'TBD (to be confirmed)',
+            'fr': 'a confirmer',
+            'dz': 'ghadi ytconfirma',
+            'ar': 'سيتم التأكيد',
+        }.get(lang, 'TBD (to be confirmed)')
+        parts = []
+        tail = []
+        for k, v in d.items():
+            if k == 'delay':
+                continue
+            fee_str = format_money(v, cur, lang) if v is not None else tbd_label
+            if k in ('autre', 'other'):
+                label = 'autre ville' if k == 'autre' else 'Other'
+                tail.append('- {0}: {1}'.format(label, fee_str))
+            else:
+                parts.append('- {0}: {1}'.format(k, fee_str))
+        return '\n'.join(parts + tail) or ('- ' + tbd_label)
 
     def daily_summary(self, lang='fr'):
+        cur = shop_currency(self.shop)
         orders = self.store.today()
-        total = sum(o.get('total', 0) for o in orders if o.get('status') != 'CANCELLED')
-        lines = ['Resume du jour: {n} commandes, {t} DH'.format(n=len(orders), t=total)]
+        total = round(sum(float(o.get('total', 0) or 0) for o in orders if o.get('status') != 'CANCELLED'), 2)
+        lines = ['Resume du jour: {n} commandes, {t}'.format(n=len(orders), t=format_money(total, cur))]
         for o in orders:
-            lines.append('- #{order_id}: {qty} x {product} - {total} DH - {status} ({city})'.format(
+            o_cur = o.get('currency') or cur
+            tot = format_money(o.get('total'), o_cur) if o.get('total') is not None else '?'
+            lines.append('- #{order_id}: {qty} x {product} - {total} - {status} ({city})'.format(
                 order_id=o['order_id'], qty=o.get('qty', 1), product=o['product'],
-                total=o.get('total', '?'), status=o.get('status', '?'), city=o.get('city', '?')))
+                total=tot, status=o.get('status', '?'), city=o.get('city', '?')))
         return '\n'.join(lines)
 
     def handle_voice(self, wa_id, audio_bytes, mime='audio/ogg', message_id=None):
@@ -308,8 +363,9 @@ class Bot:
                 c['expecting'] = 'product'
                 return self.reply_for('order_none', lang)
             c['expecting'] = None
-            size = find_size(text, prod['sizes'])
-            flow = OrderFlow(prod, lang, self.shop, size=size)
+            size = find_size(text, prod.get('sizes') or [])
+            variant = find_variant(text, prod.get('variants') or [])
+            flow = OrderFlow(prod, lang, self.shop, size=size, variant=variant)
             self.sessions[wa_id] = flow
             self.last_reaction = '\U0001f44d'  # thumbs up on order start
             return flow.start()
@@ -323,22 +379,40 @@ class Bot:
             prod = prod or self._prod_by_id(llm_pid)
             if not prod:
                 return self.reply_for('price_none', lang)
-            if lang == 'ar':
-                sizes = (' المقاسات: ' + ' / '.join(prod['sizes'])) if prod['sizes'] else ''
+            cur = shop_currency(self.shop)
+            variants_list = prod.get('variants') or []
+            if variants_list:
+                v_prefix = {'ar': ' الألوان: ', 'en': ' Variants: ', 'fr': ' Variantes : ', 'dz': ' Variantes: '}[lang]
+                variants = v_prefix + ' / '.join(variants_list) + '.'
             else:
-                sizes = (' Tailles: ' + ' / '.join(prod['sizes'])) if prod['sizes'] else ''
+                variants = ''
+            sizes_list = prod.get('sizes') or []
+            if sizes_list:
+                s_prefix = {'ar': ' المقاسات: ', 'en': ' Sizes: ', 'fr': ' Tailles : ', 'dz': ' Tailles: '}[lang]
+                sizes = s_prefix + ' / '.join(sizes_list)
+            else:
+                sizes = ''
             self.last_reaction = '\U0001f440'
-            return self.reply_for('price', lang, name=prod['name'], label=product_label(prod),
-                                  price=prod['price'], sizes=sizes)
+            return self.reply_for(
+                'price', lang,
+                name=prod['name'],
+                label=product_label(prod),
+                price_fmt=format_money(prod['price'], cur, lang),
+                variants=variants,
+                sizes=sizes,
+            )
         if intent == 'greeting':
             self.last_reaction = '\U0001f44b'  # wave on greeting
             return self.reply_for('greeting', lang, shop=self.shop['shop']['name'])
         if intent == 'catalog':
             self.last_reaction = '\U0001f4cb'  # clipboard on catalog
-            return self.reply_for('catalog', lang, catalog=self.catalog_text())
+            return self.reply_for('catalog', lang, catalog=self.catalog_text(lang))
         if intent == 'delivery':
             self.last_reaction = '\U0001f69a'  # truck on delivery question
-            return self.reply_for('delivery', lang, fees=self.fees_text(), delay=self.shop['delivery']['delay'])
+            delay = (self.shop.get('delivery') or {}).get('delay') or 'TBD'
+            pay = (self.shop.get('shop') or {}).get('payment') or ''
+            payment = (' ' + pay + '.') if pay else ''
+            return self.reply_for('delivery', lang, fees=self.fees_text(lang), delay=delay, payment=payment)
         if intent == 'human':
             self.last_reaction = '\U0001f440'
             return self.reply_for('human', lang, phone=self.shop['shop']['whatsapp'])

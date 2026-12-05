@@ -3,7 +3,7 @@ the catalogue has one, passed to the LLM so brand questions get real answers,
 and never invented (no brand -> nothing shown, no empty brackets)."""
 import copy
 import pytest
-from app.handler import Bot, load_shop
+from app.handler import Bot, DEMO_DATA_PATH, load_shop
 from app.store import LocalJSONStore
 from app.router import product_brand, product_label
 
@@ -16,13 +16,13 @@ LANG_MSGS = {  # one price question per supported language
 
 
 def make_bot(tmp_path, shop=None):
-    return Bot(shop=shop, store=LocalJSONStore(str(tmp_path / 'orders.json')))
+    return Bot(shop=shop or load_shop(DEMO_DATA_PATH), store=LocalJSONStore(str(tmp_path / 'orders.json')))
 
 
 def shop_with_brand(brand='TestBrand'):
     """Fixture independent of the live catalogue values: only the casquette
     has a brand, every other product has none."""
-    shop = copy.deepcopy(load_shop())
+    shop = copy.deepcopy(load_shop(DEMO_DATA_PATH))
     for p in shop['products']:
         p['brand'] = brand if p['id'] == 'casquette' else ''
     return shop
@@ -45,8 +45,8 @@ def test_brand_and_label_with_and_without_brand():
 
 
 def test_live_catalogue_brand_field_is_a_string_and_not_invented():
-    """The field exists on the live catalogue; values come from the owner only."""
-    for p in load_shop()['products']:
+    """The field exists on the legacy catalogue; values come from the owner only."""
+    for p in load_shop(DEMO_DATA_PATH)['products']:
         assert isinstance(p.get('brand', ''), str)
 
 
@@ -136,7 +136,7 @@ def test_llm_prompt_with_brand(monkeypatch):
 
 def test_llm_prompt_without_brand(monkeypatch):
     L, seen = _capture_prompt(monkeypatch)
-    L.answer('chno lmarka dyal casquette?', load_shop())   # live catalogue
+    L.answer('chno lmarka dyal casquette?', load_shop(DEMO_DATA_PATH))   # legacy catalogue
     assert 'brand:' not in seen['system']
     assert 'never make it up' in seen['system']
 
