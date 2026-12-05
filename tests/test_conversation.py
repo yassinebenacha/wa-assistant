@@ -156,3 +156,37 @@ def test_owner_command_still_works_and_non_owner_ignored(tmp_path):
     r = bot.handle('212696545641', 'status #1 CANCELLED')  # the owner: applied
     assert 'CANCELLED' in r
     assert bot.store.today()[0]['status'] == 'CANCELLED'
+
+
+def test_arabic_names_cities_and_midorder_questions_work(tmp_path, monkeypatch):
+    """Reproduces the Dec 5 live WhatsApp bug: Arabic names like 'ياسين بن عشى'
+    were rejected by the Latin-vowel check, and Arabic mid-order complaints like
+    'مسولتينيش على طاي لي بغييت' were not recognized as questions."""
+    import app.llm as L
+    monkeypatch.setattr(L, 'answer', lambda text, shop, history=None: 'هاد المنتج ما فيهش مقاس، غير الألوان.')
+
+    bot = Bot(store=LocalJSONStore(str(tmp_path / 'nexora_ar.json')))
+    start = bot.handle('212609', 'بغيت نشري Sony WF-C510')
+    assert 'Sony WF-C510' in start                         # echoes product name on start
+    assert 'Black' in start
+
+    bot.handle('212609', 'black')
+    bot.handle('212609', '2')
+
+    # Mid-order Arabic complaint/question pauses, answers via LLM, and re-asks name
+    mid = bot.handle('212609', 'مسولتينيش على طاي لي بغييت')
+    assert 'ما فيهش مقاس' in mid and 'سميتك' in mid
+
+    # Arabic full name accepted (no Latin vowels required)
+    ask_phone = bot.handle('212609', 'ياسين بن عشى')
+    assert 'التيليفون' in ask_phone
+    bot.handle('212609', '0612345678')
+
+    # Arabic city not in CITY_ALIASES also accepted
+    summary = bot.handle('212609', 'تيزنيت')
+    assert 'ياسين بن عشى' in summary and 'تيزنيت' in summary
+    done = bot.handle('212609', 'نعم')
+    assert '#1' in done
+    assert bot.store.get(1)['name'] == 'ياسين بن عشى'
+    assert bot.store.get(1)['city'] == 'تيزنيت'
+

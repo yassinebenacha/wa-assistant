@@ -129,12 +129,14 @@ def detect_intent(text):
     return 'fallback'
 
 QUESTION_RE = re.compile(
-    r"(^\s*(xnu|chno|chnu|ch7al|chhal|fin|wach|wash|3lach|kifach|chno|combien|quel|quels|quelle|quelles|"
+    r"(^\s*(xnu|chno|chnu|ch7al|chhal|fin|wach|wash|3lach|kifach|combien|quel|quels|quelle|quelles|"
     r"pourquoi|comment|what|which|how|why|where|when|who|est-ce)\b)"
-    r"|(\?\s*$)"
+    r"|(^\s*(شنو|شحال|بشحال|فين|واش|علاش|كيفاش|شكون|إمتى))"
+    r"|([?؟]\s*$)"
     r"|(\b(do you|is there|are there|est ce|ma3and|walo|wolan)\b)"
     r"|(\b(ma)?jawbtini)"
-    r"|(\bkay(n|na|nin|nna|nou)\b)", re.I)
+    r"|(\bkay(n|na|nin|nna|nou)\b)"
+    r"|(مسولتينيش|ما\s*سولتينيش|مجاوبتينيش|ما\s*جاوبتينيش|كاين(?:ة|ين)?|طاي|المقاس)", re.I)
 
 def looks_like_question(text):
     """Mid-order, a question is not an answer: pause the flow and answer it.

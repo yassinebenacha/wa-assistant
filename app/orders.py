@@ -276,12 +276,13 @@ class OrderFlow:
 
     def start(self):
         cur = self.current_step()
+        header = product_label(self.product) + '\n'
         if cur == 'variant':
-            return self.t('variant', variants=' / '.join(self.product.get('variants') or []))
+            return header + self.t('variant', variants=' / '.join(self.product.get('variants') or []))
         if cur == 'size':
-            return self.t('size', sizes=' / '.join(self.product['sizes']))
+            return header + self.t('size', sizes=' / '.join(self.product['sizes']))
         self.data.setdefault('size', '-')
-        return self.t('qty')
+        return header + self.t('qty')
 
     def handle(self, text):
         t = text.strip()
@@ -327,10 +328,16 @@ class OrderFlow:
             return self.t('name'), False
 
         if cur == 'name':
+            has_ar = bool(AR_RE.search(t))
+            valid_script = (
+                bool(re.fullmatch(r"[\u0600-\u06FF\s'\-]{2,40}", t))
+                if has_ar
+                else bool(re.search(r'[aeiouyàâäéèêëîïôöùûü]', t, re.I))
+            )
             if (len(t) < 2 or len(t) > 40 or len(t.split()) > 4
-                    or any(ch.isdigit() for ch in t) or '?' in t
+                    or any(ch.isdigit() for ch in t) or '?' in t or '؟' in t
                     or looks_like_question(t)
-                    or not re.search(r'[aeiouyàâäéèêëîïôöùûü]', t, re.I)):
+                    or not valid_script):
                 return self.t('bad_name'), False
             self.data['name'] = t
             self.step_idx = 4
@@ -355,9 +362,11 @@ class OrderFlow:
             # 2. Known Moroccan city aliases
             if not city:
                 city = CITY_ALIASES.get(t.lower())
-            # 3. Plausible city / country name (letters + at least one vowel)
+            # 3. Plausible city / country name (Arabic script, or Latin letters with a vowel)
             if not city:
-                if re.fullmatch(r"[A-Za-zÀ-ÿ' \-]{2,25}", t) and re.search(r'[aeiouyàâäéèêëîïôöùûü]', t, re.I):
+                if AR_RE.search(t) and re.fullmatch(r"[\u0600-\u06FF\s'\-]{2,30}", t):
+                    city = t
+                elif re.fullmatch(r"[A-Za-zÀ-ÿ' \-]{2,25}", t) and re.search(r'[aeiouyàâäéèêëîïôöùûü]', t, re.I):
                     city = t.title()
                 else:
                     return self.t('bad_city'), False
